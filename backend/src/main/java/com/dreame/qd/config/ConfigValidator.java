@@ -43,10 +43,11 @@ public final class ConfigValidator {
         needList(e, f.getBackupOpenIds(), "qd.feishu.backup-open-ids（备份负责人 open_id，至少 1 个）");
 
         List<String> sync = p.getSchedule().getSyncTimes();
-        if (sync == null || sync.size() != 2) e.add("qd.schedule.sync-times 必须配置 2 个时间（如 [\"09:00\", \"16:50\"]）");
+        if (sync == null || sync.size() != 2) e.add("qd.schedule.sync-times 必须配置 2 个时间（如 [\"09:00\", \"17:55\"]）");
         else sync.forEach(t -> time(e, t, "qd.schedule.sync-times"));
         LocalTime remind = time(e, p.getSchedule().getRemindTime(), "qd.schedule.remind-time");
         LocalTime deadline = time(e, p.getSchedule().getRemindCatchupDeadline(), "qd.schedule.remind-catchup-deadline");
+        time(e, p.getSchedule().getCommentPushTime(), "qd.schedule.comment-push-time");
         if (remind != null && deadline != null && !deadline.isAfter(remind)) e.add("qd.schedule.remind-catchup-deadline 必须晚于 remind-time");
         if (p.getSchedule().getCalendarCheck() == null || !CALENDAR_CHECK.matcher(p.getSchedule().getCalendarCheck()).matches()) {
             e.add("qd.schedule.calendar-check 格式应为 \"MON 09:00\"");

@@ -12,4 +12,7 @@ public interface JiraClient {
 
     /** 按 Jira 账号查询用户（用于把排除名单里的账号对应到飞书人员）。查不到返回空。 */
     Optional<JiraUser> findUser(String account);
+
+    /** 在指定 Issue 下新增一条评论（评论回填，INT-14）。失败抛 QdException（可重试性由错误码决定）。 */
+    void addComment(String issueKey, String body);
 }

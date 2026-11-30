@@ -22,6 +22,7 @@ import com.dreame.qd.model.QdException;
 import com.dreame.qd.rule.ReminderComposer;
 import com.dreame.qd.rule.TaskMapper;
 import com.dreame.qd.service.AlertService;
+import com.dreame.qd.service.CommentPushService;
 import com.dreame.qd.service.ReminderService;
 import com.dreame.qd.service.RetryExecutor;
 import com.dreame.qd.service.SyncService;
@@ -68,6 +69,25 @@ class ServiceTests {
             return issues;
         }
         public Optional<JiraUser> findUser(String account) { return Optional.ofNullable(users.get(account)); }
+        List<String[]> comments = new ArrayList<>();
+        java.util.Deque<QdException> commentFailures = new java.util.ArrayDeque<>();
+        public void addComment(String issueKey, String body) {
+            if (!commentFailures.isEmpty()) throw commentFailures.poll();
+            comments.add(new String[] {issueKey, body});
+        }
+    }
+
+    static class FakeInbox implements com.dreame.qd.integration.feishu.CommentInbox {
+        List<Pending> pending = new ArrayList<>();
+        List<String> cleared = new ArrayList<>();
+        QdException clearFailure;
+        QdException listFailure;
+        public List<Pending> listPending() { if (listFailure != null) throw listFailure; return new ArrayList<>(pending); }
+        public void clear(String recordId) {
+            if (clearFailure != null) throw clearFailure;
+            cleared.add(recordId);
+            pending.removeIf(p -> p.recordId().equals(recordId));
+        }
     }
 
     static class FakeTable implements TaskTableGateway {
@@ -496,5 +516,166 @@ class ServiceTests {
         SyncResult r = sync.sync(SyncTrigger.MANUAL);
         assertThat(r.success()).isFalse();
         assertThat(messages.to("ou_ops")).isNotEmpty();                                            // 运维收到失败通知
+    }
+
+    // ---------- 评论回填（INT-14） ----------
+    FakeInbox inbox = new FakeInbox();
+
+    CommentPushService commentPush(@TempDir Path dir) {
+        return new CommentPushService(inbox, jira, new com.dreame.qd.integration.local.CommentLedger(dir.resolve("posted.json"), mapper), retry, alerts, clock);
+    }
+
+    @Test
+    void commentPushPostsWithSignatureThenClears(@TempDir Path dir) {
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "VERA-1", "胡桓康", "今天完成了联调\n明天继续"));
+        var r = commentPush(dir).push(LocalDate.of(2026, 11, 28));
+        assertThat(r.success()).isTrue();
+        assertThat(r.posted()).isEqualTo(1);
+        assertThat(jira.comments).hasSize(1);
+        assertThat(jira.comments.get(0)[0]).isEqualTo("VERA-1");
+        assertThat(jira.comments.get(0)[1]).isEqualTo("【来自飞书 · 胡桓康 · 2026-11-28】\n今天完成了联调\n明天继续");
+        assertThat(inbox.cleared).containsExactly("rec1");
+        assertThat(messages.sent).isEmpty();                                              // 全部成功不打扰运维
+    }
+
+    @Test
+    void commentPushFailureKeepsContentAndNotifiesOps(@TempDir Path dir) {
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "VERA-1", "甲", "内容一"));
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec2", "VERA-2", "乙", "内容二"));
+        jira.commentFailures.add(new QdException(ErrorCode.JIRA_COMMENT, false, "Issue 不存在或无权访问（404），评论未写入"));
+        var r = commentPush(dir).push(LocalDate.of(2026, 11, 28));
+        assertThat(r.success()).isTrue();
+        assertThat(r.posted()).isEqualTo(1);
+        assertThat(r.failed()).isEqualTo(1);
+        assertThat(jira.comments).extracting(c -> c[0]).containsExactly("VERA-2");           // 第一条失败不影响第二条
+        assertThat(inbox.pending).extracting(p -> p.key()).containsExactly("VERA-1");         // 失败的内容保留在表格中
+        assertThat(messages.to("ou_ops")).isNotEmpty();
+    }
+
+    @Test
+    void commentPushRetriesTransientErrorOnce(@TempDir Path dir) {
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "VERA-1", "甲", "内容"));
+        jira.commentFailures.add(new QdException(ErrorCode.JIRA_SERVER, true, "5xx"));
+        var r = commentPush(dir).push(LocalDate.of(2026, 11, 28));
+        assertThat(r.posted()).isEqualTo(1);
+        assertThat(jira.comments).hasSize(1);
+    }
+
+    @Test
+    void commentPushNeverPostsTheSameCommentTwiceWhenClearFails(@TempDir Path dir) {
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "VERA-1", "甲", "内容"));
+        inbox.clearFailure = new QdException(ErrorCode.FEISHU_FORBIDDEN, false, "无权限");
+        CommentPushService svc = commentPush(dir);
+        svc.push(LocalDate.of(2026, 11, 28));
+        assertThat(jira.comments).hasSize(1);
+        assertThat(messages.to("ou_ops")).isNotEmpty();                                   // 提示手动清空
+        inbox.clearFailure = null;
+        svc.push(LocalDate.of(2026, 11, 29));                                             // 内容还在表格里：不再写 Jira，只补清空
+        assertThat(jira.comments).hasSize(1);
+        assertThat(inbox.cleared).containsExactly("rec1");
+    }
+
+    @Test
+    void commentPushCannotReadTableIsReportedAndKeepsContent(@TempDir Path dir) {
+        inbox.listFailure = new QdException(ErrorCode.FEISHU_TIMEOUT, true, "超时");
+        var r = commentPush(dir).push(LocalDate.of(2026, 11, 28));
+        assertThat(r.success()).isFalse();
+        assertThat(jira.comments).isEmpty();
+        assertThat(messages.to("ou_ops")).isNotEmpty();
+    }
+
+    @Test
+    void mirrorRowsWithPendingCommentAreNotDeletedBeforeThePush() {
+        FakeTable mirror = new FakeTable();
+        mirror.rows.add(RuleTests.row("DONE-1", com.dreame.qd.model.Models.TaskType.STORY, "ou_a", "甲", "2026-10-01T00:00:00Z").withRecordId("recDone"));
+        mirror.rows.add(RuleTests.row("DONE-2", com.dreame.qd.model.Models.TaskType.STORY, "ou_a", "甲", "2026-10-01T00:00:00Z").withRecordId("recDone2"));
+        jira.issues = List.of(issue("A-1", "Story", user("a", "甲")));
+        sync.setMirrors(List.of(mirror));
+        sync.setMirrorGuard(() -> Set.of("DONE-1"));
+        sync.sync(SyncTrigger.MANUAL);
+        assertThat(mirror.rows).extracting(TaskRow::key).containsExactlyInAnyOrder("A-1", "DONE-1");   // DONE-1 暂留，DONE-2 删除
+        assertThat(table.rows).extracting(TaskRow::key).containsExactly("A-1");
+    }
+    @Test
+    void scheduledCommentPushPostsMarksRunAndSyncsAfterward(@TempDir Path dir) {
+        DailyStateStore state = new DailyStateStore(dir.resolve("s.json"), mapper);
+        Clock c = Clock.fixed(Instant.parse("2026-11-27T01:30:00Z"), ZONE);                  // 周五 09:30
+        ScheduledJobs jobs = new ScheduledJobs(sync, reminderService(state), admin, alerts, state, c, MonthDay.of(12, 1));
+        jobs.setCommentPush(new CommentPushService(inbox, jira, new com.dreame.qd.integration.local.CommentLedger(dir.resolve("p.json"), mapper), retry, alerts, c));
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "VERA-1", "甲", "内容"));
+        jira.issues = List.of(issue("VERA-1", "Story", user("a", "甲")));
+        jobs.runCommentPush0930();
+        assertThat(jira.comments).hasSize(1);
+        assertThat(state.load(LocalDate.of(2026, 11, 27)).runs()).containsKey(ScheduledJobs.JOB_COMMENT);
+        assertThat(jira.calls).isEqualTo(1);                                                 // 写入后同步一次，让「评论」字段出现新内容
+        jobs.runCommentPush0930();                                                           // 没有待回填内容：不再写，也不同步
+        assertThat(jira.comments).hasSize(1);
+        assertThat(jira.calls).isEqualTo(1);
+    }
+
+    @Test
+    void commentPushSkipsNonWorkdaysAndStaysDisabledWithoutMirrorTable(@TempDir Path dir) {
+        DailyStateStore state = new DailyStateStore(dir.resolve("s.json"), mapper);
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "VERA-1", "甲", "内容"));
+        Clock sat = Clock.fixed(Instant.parse("2026-11-28T01:30:00Z"), ZONE);                // 周六
+        ScheduledJobs weekend = new ScheduledJobs(sync, reminderService(state), admin, alerts, state, sat, MonthDay.of(12, 1));
+        weekend.setCommentPush(new CommentPushService(inbox, jira, new com.dreame.qd.integration.local.CommentLedger(dir.resolve("p.json"), mapper), retry, alerts, sat));
+        weekend.runCommentPush0930();
+        assertThat(jira.comments).isEmpty();                                                 // 周末不写，内容留到下个工作日
+        assertThat(inbox.pending).hasSize(1);
+        ScheduledJobs disabled = new ScheduledJobs(sync, reminderService(state), admin, alerts, state, clock, MonthDay.of(12, 1));
+        disabled.runCommentPush0930();                                                       // 未配置副本表：不启用
+        assertThat(jira.comments).isEmpty();
+    }
+
+    @Test
+    void catchUpRunsMissedCommentPush(@TempDir Path dir) {
+        DailyStateStore state = new DailyStateStore(dir.resolve("s.json"), mapper);
+        Clock c = Clock.fixed(Instant.parse("2026-11-27T02:30:00Z"), ZONE);                  // 周五 10:30，09:30 已错过
+        ScheduledJobs jobs = new ScheduledJobs(sync, reminderService(state), admin, alerts, state, c, MonthDay.of(12, 1));
+        jobs.setCommentPush(new CommentPushService(inbox, jira, new com.dreame.qd.integration.local.CommentLedger(dir.resolve("p.json"), mapper), retry, alerts, c));
+        CatchUpRunner runner = new CatchUpRunner(jobs, sync, reminderService(state), state, c, LocalTime.of(9, 0), LocalTime.of(16, 50),
+                LocalTime.of(17, 58), LocalTime.of(20, 0));
+        runner.setCommentPushTime(LocalTime.of(9, 30));
+        state.markRun(LocalDate.of(2026, 11, 27), ScheduledJobs.JOB_SYNC_0900, c.instant());   // 09:00 同步已完成，只缺回填
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "VERA-1", "甲", "内容"));
+        jira.issues = List.of(issue("VERA-1", "Story", user("a", "甲")));
+        runner.runPeriodic();
+        assertThat(jira.comments).hasSize(1);
+        runner.runPeriodic();                                                                // 每个定时点每天只补一次
+        assertThat(jira.comments).hasSize(1);
+    }
+    @Test
+    void jobsFiringBeforeTheirTimeAfterSleepAreSkipped(@TempDir Path dir) {
+        // 周一 08:53：电脑休眠唤醒后，周末错过的 16:50 同步、17:58 提醒、9:30 回填定时器同时补触发
+        DailyStateStore state = new DailyStateStore(dir.resolve("s.json"), mapper);
+        Clock wake = Clock.fixed(Instant.parse("2026-11-30T00:53:00Z"), ZONE);
+        ScheduledJobs jobs = new ScheduledJobs(sync, reminderService(state), admin, alerts, state, wake, MonthDay.of(12, 1));
+        jobs.setScheduledTimes(LocalTime.of(9, 0), LocalTime.of(16, 50), LocalTime.of(17, 58), LocalTime.of(9, 30));
+        jobs.setCommentPush(new CommentPushService(inbox, jira, new com.dreame.qd.integration.local.CommentLedger(dir.resolve("p.json"), mapper), retry, alerts, wake));
+        jira.issues = List.of(issue("A-1", "Story", user("a", "甲")));
+        table.rows = new ArrayList<>(List.of(RuleTests.row("A-1", com.dreame.qd.model.Models.TaskType.STORY, "ou_a", "甲", "2026-10-01T00:00:00Z").withRecordId("r1")));
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "A-1", "甲", "内容"));
+
+        jobs.runSync1650();
+        jobs.runSync0900();                    // 08:53 < 09:00
+        jobs.runRemind1700();
+        jobs.runCommentPush0930();
+        assertThat(jira.calls).isZero();
+        assertThat(messages.sent).isEmpty();
+        assertThat(jira.comments).isEmpty();
+        assertThat(state.load(LocalDate.of(2026, 11, 30)).runs()).isEmpty();
+
+        // 到点之后（09:31）：09:00 同步与评论回填都正常执行
+        Clock later = Clock.fixed(Instant.parse("2026-11-30T01:31:00Z"), ZONE);
+        ScheduledJobs ok = new ScheduledJobs(sync, reminderService(state), admin, alerts, state, later, MonthDay.of(12, 1));
+        ok.setScheduledTimes(LocalTime.of(9, 0), LocalTime.of(16, 50), LocalTime.of(17, 58), LocalTime.of(9, 30));
+        ok.setCommentPush(new CommentPushService(inbox, jira, new com.dreame.qd.integration.local.CommentLedger(dir.resolve("p.json"), mapper), retry, alerts, later));
+        ok.runSync0900();
+        ok.runCommentPush0930();
+        assertThat(jira.calls).isGreaterThanOrEqualTo(1);
+        assertThat(jira.comments).hasSize(1);
+        ok.runRemind1700();                    // 09:31 < 17:58：提醒仍然不发
+        assertThat(messages.sent.stream().noneMatch(m -> m[0].equals("ou_a"))).isTrue();
     }
 }

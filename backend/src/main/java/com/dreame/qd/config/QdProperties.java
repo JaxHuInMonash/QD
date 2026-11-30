@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class QdProperties {
     private String timezone = "Asia/Shanghai";
     private Schedule schedule = new Schedule();
-    /** 仅联调使用：非空时 17:00 提醒只发给这些 open_id（正式环境保持为空 = 发给全部提醒对象）。 */
+    /** 仅联调使用：非空时 每日提醒只发给这些 open_id（正式环境保持为空 = 发给全部提醒对象）。 */
     private List<String> reminderTestOpenIds = new ArrayList<>();
     public List<String> getReminderTestOpenIds() { return reminderTestOpenIds; }
     public void setReminderTestOpenIds(List<String> v) { this.reminderTestOpenIds = v; }
@@ -23,14 +23,17 @@ public class QdProperties {
     private Logging logging = new Logging();
 
     public static class Schedule {
-        private List<String> syncTimes = new ArrayList<>(List.of("09:00", "16:50"));
-        private String remindTime = "17:00";
+        private List<String> syncTimes = new ArrayList<>(List.of("09:00", "17:55"));
+        private String remindTime = "17:58";
+        private String commentPushTime = "09:30";   // 评论回填（仅配置了副本表时启用）
         private String remindCatchupDeadline = "20:00";
         private String calendarCheck = "MON 09:00";
         private String calendarCheckStart = "12-01";
         public List<String> getSyncTimes() { return syncTimes; }
         public void setSyncTimes(List<String> v) { this.syncTimes = v; }
         public String getRemindTime() { return remindTime; }
+        public String getCommentPushTime() { return commentPushTime; }
+        public void setCommentPushTime(String v) { this.commentPushTime = v; }
         public void setRemindTime(String v) { this.remindTime = v; }
         public String getRemindCatchupDeadline() { return remindCatchupDeadline; }
         public void setRemindCatchupDeadline(String v) { this.remindCatchupDeadline = v; }

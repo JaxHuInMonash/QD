@@ -2,7 +2,11 @@ package com.dreame.qd.config;
 
 import com.dreame.qd.integration.feishu.AdminConfigRepository;
 import com.dreame.qd.integration.feishu.BitableClient;
+import com.dreame.qd.integration.feishu.BitableCommentInbox;
 import com.dreame.qd.integration.feishu.BitableTaskTableGateway;
+import com.dreame.qd.integration.feishu.CommentInbox;
+import com.dreame.qd.integration.local.CommentLedger;
+import com.dreame.qd.service.CommentPushService;
 import com.dreame.qd.integration.feishu.CardBuilder;
 import com.dreame.qd.integration.feishu.ContactGateway;
 import com.dreame.qd.integration.feishu.FeishuContactGateway;
@@ -94,13 +98,34 @@ public class AppConfig {
 
     @Bean AlertService alertService(MessageGateway g, CardBuilder c, Clock clock) { return new AlertService(g, c, props, clock); }
 
+    @Bean CommentInbox commentInbox(BitableClient c) {
+        String mine = props.getFeishu().getMain().getMineTableId();
+        if (mine == null || mine.isBlank()) {
+            return new CommentInbox() {
+                @Override public java.util.List<Pending> listPending() { return java.util.List.of(); }
+                @Override public void clear(String recordId) {}
+            };
+        }
+        return new BitableCommentInbox(c, props, mine);
+    }
+
+    @Bean CommentLedger commentLedger(ObjectMapper mapper) {
+        return new CommentLedger(Path.of(props.getStorage().getStateFile()).resolveSibling("posted-comments.json"), mapper);
+    }
+
+    @Bean CommentPushService commentPushService(CommentInbox inbox, JiraClient jira, CommentLedger ledger, RetryExecutor retry,
+                                                AlertService alerts, Clock clock) {
+        return new CommentPushService(inbox, jira, ledger, retry, alerts, clock);
+    }
+
     @Bean SyncService syncService(JiraClient jira, ContactGateway contacts, AdminConfigRepository admin, TaskTableGateway table,
-                                  BitableClient bitable, TaskMapper tm, RetryExecutor retry, AlertService alerts, Clock clock) {
+                                  BitableClient bitable, CommentInbox inbox, TaskMapper tm, RetryExecutor retry, AlertService alerts, Clock clock) {
         SyncService svc = new SyncService(jira, contacts, admin, table, tm, retry, alerts, clock);
         String mine = props.getFeishu().getMain().getMineTableId();
         if (mine != null && !mine.isBlank()) {
             svc.setMirrors(java.util.List.of(new BitableTaskTableGateway(bitable, props, tm, mine)));
-            log.info("同步将同时写入副本表格（我的未完成任务）：{}", mine);
+            svc.setMirrorGuard(() -> inbox.listPending().stream().map(CommentInbox.Pending::key).collect(java.util.stream.Collectors.toSet()));
+            log.info("同步将同时写入副本表格（我的未完成任务）：{}；评论回填每个工作日 {}", mine, props.getSchedule().getCommentPushTime());
         }
         return svc;
     }
@@ -110,22 +135,29 @@ public class AppConfig {
                                           RetryExecutor retry, AlertService alerts, Clock clock) {
         ReminderService svc = new ReminderService(table, admin, contacts, jira, composer, cards, messages, state, retry, alerts, clock);
         svc.setOnlyOpenIds(props.getReminderTestOpenIds());
-        if (!props.getReminderTestOpenIds().isEmpty()) log.warn("联调模式：17:00 提醒仅发送给 {} 人", props.getReminderTestOpenIds().size());
+        if (!props.getReminderTestOpenIds().isEmpty()) log.warn("联调模式：每日提醒仅发送给 {} 人", props.getReminderTestOpenIds().size());
         return svc;
     }
 
     @Bean ScheduledJobs scheduledJobs(SyncService sync, ReminderService reminder, AdminConfigRepository admin, AlertService alerts,
-                                      DailyStateStore state, Clock clock) {
+                                      DailyStateStore state, Clock clock, CommentPushService commentPush) {
         ScheduledJobs jobs = new ScheduledJobs(sync, reminder, admin, alerts, state, clock, ConfigValidator.parseMonthDay(props.getSchedule().getCalendarCheckStart()));
         jobs.setRemindDeadline(ConfigValidator.parseTime(props.getSchedule().getRemindCatchupDeadline()));
+        var sc = props.getSchedule();
+        jobs.setScheduledTimes(ConfigValidator.parseTime(sc.getSyncTimes().get(0)), ConfigValidator.parseTime(sc.getSyncTimes().get(1)),
+                ConfigValidator.parseTime(sc.getRemindTime()), ConfigValidator.parseTime(sc.getCommentPushTime()));
+        String mine = props.getFeishu().getMain().getMineTableId();
+        if (mine != null && !mine.isBlank()) jobs.setCommentPush(commentPush);
         return jobs;
     }
 
     @Bean CatchUpRunner catchUpRunner(ScheduledJobs jobs, SyncService sync, ReminderService reminder, DailyStateStore state, Clock clock) {
         var s = props.getSchedule();
-        return new CatchUpRunner(jobs, sync, reminder, state, clock, ConfigValidator.parseTime(s.getSyncTimes().get(0)),
+        CatchUpRunner runner = new CatchUpRunner(jobs, sync, reminder, state, clock, ConfigValidator.parseTime(s.getSyncTimes().get(0)),
                 ConfigValidator.parseTime(s.getSyncTimes().get(1)), ConfigValidator.parseTime(s.getRemindTime()),
                 ConfigValidator.parseTime(s.getRemindCatchupDeadline()));
+        runner.setCommentPushTime(ConfigValidator.parseTime(s.getCommentPushTime()));
+        return runner;
     }
 
     @Bean ManualSyncHandler manualSyncHandler(SyncService sync, ObjectMapper mapper) { return new ManualSyncHandler(sync, mapper); }
@@ -149,6 +181,7 @@ public class AppConfig {
             scheduler.schedule(jobs::runSync0900, cron(s.getSyncTimes().get(0), "*"));
             scheduler.schedule(jobs::runSync1650, cron(s.getSyncTimes().get(1), "*"));
             scheduler.schedule(jobs::runRemind1700, cron(s.getRemindTime(), "*"));
+            scheduler.schedule(jobs::runCommentPush0930, cron(s.getCommentPushTime(), "*"));
             String[] cal = ConfigValidator.parseCalendarCheck(s.getCalendarCheck());
             scheduler.schedule(jobs::runCalendarCheck, cron(cal[1], cal[0]));
             scheduler.execute(catchUp::runOnStartup);

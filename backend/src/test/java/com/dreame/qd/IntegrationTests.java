@@ -134,6 +134,53 @@ class IntegrationTests {
     }
 
     @Test
+    void jiraAddCommentPostsJsonBodyWithAuthAndMapsErrors() throws Exception {
+        handler = path -> new Resp(201, "{\"id\":\"1\"}");
+        jira().addComment("VERA-1", "【来自飞书 · 甲 · 2026-11-28】\n今天完成了");
+        assertThat(requests.get(0)).isEqualTo("POST /rest/api/2/issue/VERA-1/comment");
+        assertThat(mapper.readTree(bodies.get(0)).path("body").asText()).isEqualTo("【来自飞书 · 甲 · 2026-11-28】\n今天完成了");
+        assertThat(auths.get(0)).startsWith("Basic ");
+
+        record C(int status, ErrorCode code, boolean retryable) {}
+        for (C c : List.of(new C(404, ErrorCode.JIRA_COMMENT, false), new C(400, ErrorCode.JIRA_COMMENT, false),
+                new C(403, ErrorCode.JIRA_FORBIDDEN, false), new C(401, ErrorCode.JIRA_AUTH, false),
+                new C(429, ErrorCode.JIRA_RATE_LIMIT, true), new C(503, ErrorCode.JIRA_SERVER, true))) {
+            handler = path -> new Resp(c.status(), "{}");
+            assertThatThrownBy(() -> jira().addComment("VERA-1", "x")).isInstanceOfSatisfying(QdException.class, e -> {
+                assertThat(e.errorCode()).isEqualTo(c.code());
+                assertThat(e.retryable()).isEqualTo(c.retryable());
+            });
+        }
+    }
+
+    @Test
+    void commentInboxReadsOnlyFilledRowsAndClearsTheField() throws Exception {
+        handler = path -> {
+            if (path.contains("tenant_access_token")) return new Resp(200, TOKEN_OK);
+            if (path.contains("/records/search")) return new Resp(200, "{\"code\":0,\"data\":{\"has_more\":false,\"items\":["
+                    + "{\"record_id\":\"r1\",\"fields\":{\"Issue 编号\":{\"text\":\"VERA-1\",\"link\":\"x\"},\"经办人（显示）\":[{\"text\":\"胡桓康\"}],\"每日新增评论\":[{\"text\":\"  做完了  \"}]}},"
+                    + "{\"record_id\":\"r2\",\"fields\":{\"Issue 编号\":{\"text\":\"VERA-2\",\"link\":\"x\"},\"经办人（显示）\":[{\"text\":\"乙\"}]}},"
+                    + "{\"record_id\":\"r3\",\"fields\":{\"Issue 编号\":{\"text\":\"VERA-3\",\"link\":\"x\"},\"每日新增评论\":[{\"text\":\"   \"}]}}]}}");
+            return new Resp(200, "{\"code\":0,\"data\":{}}");
+        };
+        var inbox = new com.dreame.qd.integration.feishu.BitableCommentInbox(new BitableClient(feishu()), props(), "tmine");
+        var list = inbox.listPending();
+        assertThat(list).hasSize(1);                                                    // 无内容与纯空白的行都忽略
+        assertThat(list.get(0).recordId()).isEqualTo("r1");
+        assertThat(list.get(0).key()).isEqualTo("VERA-1");
+        assertThat(list.get(0).author()).isEqualTo("胡桓康");
+        assertThat(list.get(0).text()).isEqualTo("做完了");
+        assertThat(mapper.readTree(bodies.get(1)).path("field_names").toString()).contains("每日新增评论");   // 只读三个字段
+
+        inbox.clear("r1");
+        JsonNode upd = mapper.readTree(bodies.get(bodies.size() - 1)).path("records").get(0);
+        assertThat(requests.get(requests.size() - 1)).contains("/tables/tmine/records/batch_update");
+        assertThat(upd.path("record_id").asText()).isEqualTo("r1");
+        assertThat(upd.path("fields").size()).isEqualTo(1);                             // 只写这一个字段，不动同步字段
+        assertThat(upd.path("fields").path("每日新增评论").asText()).isEmpty();
+    }
+
+    @Test
     void jiraMapsStatusCodesToErrorCodes() {
         record Case(int status, ErrorCode code, boolean retryable, String... headers) {}
         List<Case> cases = List.of(new Case(401, ErrorCode.JIRA_AUTH, false), new Case(403, ErrorCode.JIRA_FORBIDDEN, false),

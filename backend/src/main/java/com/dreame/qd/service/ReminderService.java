@@ -87,8 +87,8 @@ public class ReminderService {
             config = cfgOutcome.value();
             resolution = resolveRecipients(rows, config);
         } catch (QdException e) {
-            log.error("17:00 提醒无法准备数据：{}", e.summary());
-            alerts.custom("提醒发送失败", "17:00 提醒因无法读取表格数据而未发送。\n原因：" + e.summary() + "\n请处理后在飞书中手动联系相关人员，或等待补发。");
+            log.error("每日提醒无法准备数据：{}", e.summary());
+            alerts.custom("提醒发送失败", "每日提醒因无法读取表格数据而未发送。\n原因：" + e.summary() + "\n请处理后在飞书中手动联系相关人员，或等待补发。");
             return new ReminderResult(false, e.errorCode().code(), e.getMessage(), clock.instant(), 0, 0, 0, List.of());
         }
 
@@ -114,7 +114,7 @@ public class ReminderService {
         }
         alerts.undelivered(date, undelivered);
         long ms = (System.nanoTime() - t0) / 1_000_000;
-        log.info("17:00 提醒完成（补发={}）：发送 {}，已发过跳过 {}，重试成功 {}，未送达 {}，耗时 {} ms",
+        log.info("每日提醒完成（补发={}）：发送 {}，已发过跳过 {}，重试成功 {}，未送达 {}，耗时 {} ms",
                 catchUp, sent, skipped, retried, undelivered.size(), ms);
         return new ReminderResult(true, "OK", "已发送 " + sent + " 人，未送达 " + undelivered.size() + " 人", clock.instant(),
                 sent, skipped, retried, undelivered);

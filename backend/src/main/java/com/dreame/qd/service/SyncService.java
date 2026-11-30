@@ -122,8 +122,11 @@ public class SyncService {
             taskMapper.toRow(i, assignee, reporter, syncedAt).ifPresent(r -> desired.put(r.key(), r));
         }
 
-        align("主表格", table, desired);
-        for (int i = 0; i < mirrors.size(); i++) align("副本表格 " + (i + 1), mirrors.get(i), desired);
+        align("主表格", table, desired, Set.of());
+        if (!mirrors.isEmpty()) {
+            Set<String> keep = mirrorGuard.get();
+            for (int i = 0; i < mirrors.size(); i++) align("副本表格 " + (i + 1), mirrors.get(i), desired, keep);
+        }
         return desired.size();
     }
 
@@ -132,8 +135,13 @@ public class SyncService {
 
     public void setMirrors(List<TaskTableGateway> mirrors) { this.mirrors = List.copyOf(mirrors); }
 
+    /** 副本表里"有待回填评论"的 Issue 编号；这些行即使 Jira 里已完成也暂不删除，等评论写入 Jira 后下次同步再删。 */
+    private volatile java.util.function.Supplier<Set<String>> mirrorGuard = Set::of;
+
+    public void setMirrorGuard(java.util.function.Supplier<Set<String>> guard) { this.mirrorGuard = guard; }
+
     /** 与指定表格现状按 Issue 编号整体对齐（新增 → 更新 → 删除）。 */
-    private void align(String label, TaskTableGateway table, Map<String, TaskRow> desired) {
+    private void align(String label, TaskTableGateway table, Map<String, TaskRow> desired, Set<String> keepKeys) {
         List<TaskRow> existing = table.listAll();
         Map<String, TaskRow> existingByKey = new HashMap<>();
         List<String> deleteIds = new ArrayList<>();
@@ -146,7 +154,7 @@ public class SyncService {
             TaskRow old = existingByKey.get(key);
             if (old == null) toCreate.add(row); else toUpdate.add(row.withRecordId(old.recordId()));
         });
-        existingByKey.forEach((key, old) -> { if (!desired.containsKey(key)) deleteIds.add(old.recordId()); });
+        existingByKey.forEach((key, old) -> { if (!desired.containsKey(key) && !keepKeys.contains(key)) deleteIds.add(old.recordId()); });
 
         table.createBatch(toCreate);
         table.updateBatch(toUpdate);

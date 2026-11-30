@@ -7,6 +7,7 @@ public enum ErrorCode {
     JIRA_RATE_LIMIT("QD-JIRA-003", "Jira 限流（429）"),
     JIRA_TIMEOUT("QD-JIRA-004", "Jira 超时或网络不可达"),
     JIRA_SERVER("QD-JIRA-005", "Jira 服务端错误（5xx）"),
+    JIRA_COMMENT("QD-JIRA-006", "Jira 评论回填失败（单条，Issue 不存在或内容被拒绝）"),
     FEISHU_TOKEN("QD-FEISHU-001", "飞书访问令牌获取失败"),
     FEISHU_FORBIDDEN("QD-FEISHU-002", "飞书接口无权限（应用权限或表格权限不足）"),
     FEISHU_RATE_LIMIT("QD-FEISHU-003", "飞书接口限流"),

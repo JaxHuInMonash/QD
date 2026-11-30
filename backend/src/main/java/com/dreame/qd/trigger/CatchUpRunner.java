@@ -18,8 +18,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * INT-02 启动补执行（02 2.5）：
- * 当天（法定工作日）错过 09:00 / 16:50 同步 → 立即补同步一次；
- * 错过 17:00 提醒且当前时间早于截止时间（默认 20:00）→ 先补同步再补发提醒；已过截止时间或非工作日 → 不补。
+ * 当天（法定工作日）错过 09:00 / 17:55 同步 → 立即补同步一次；
+ * 错过 每日提醒且当前时间早于截止时间（默认 20:00）→ 先补同步再补发提醒；已过截止时间或非工作日 → 不补。
  * 每人每天最多 1 条由本地状态文件保证。
  */
 public class CatchUpRunner {
@@ -34,6 +34,10 @@ public class CatchUpRunner {
     private final LocalTime sync1650;
     private final LocalTime remindTime;
     private final LocalTime deadline;
+    private LocalTime commentPushTime;
+
+    /** 评论回填的定时点（可选）；设置后休眠 / 断网恢复时也会补跑错过的回填。 */
+    public void setCommentPushTime(LocalTime t) { this.commentPushTime = t; }
 
     public CatchUpRunner(ScheduledJobs jobs, SyncService syncService, ReminderService reminderService, DailyStateStore state,
                          Clock clock, LocalTime sync0900, LocalTime sync1650, LocalTime remindTime, LocalTime deadline) {
@@ -72,17 +76,23 @@ public class CatchUpRunner {
                     && claim(oncePerPoint, today, ScheduledJobs.JOB_SYNC_1650);
             boolean needRemind = due(now, remindTime, grace) && now.isBefore(deadline) && !s.runs().containsKey(ScheduledJobs.JOB_REMIND)
                     && claim(oncePerPoint, today, ScheduledJobs.JOB_REMIND);
-            if (!need0900 && !need1650 && !needRemind) {
+            boolean needPush = commentPushTime != null && jobs.hasCommentPush() && due(now, commentPushTime, grace)
+                    && !s.runs().containsKey(ScheduledJobs.JOB_COMMENT) && claim(oncePerPoint, today, ScheduledJobs.JOB_COMMENT);
+            boolean needSync = need0900 || need1650 || needRemind;
+            if (!needSync && !needPush) {
                 if (!oncePerPoint) log.info("补执行：当天无错过的定时点");
                 return;
             }
 
-            log.info("补执行：同步={}，提醒={}", need0900 || need1650 || needRemind, needRemind);
-            SyncResult r = syncService.sync(SyncTrigger.CATCH_UP);
-            if (r.success()) {
-                if (need0900 || needRemind) state.markRun(today, ScheduledJobs.JOB_SYNC_0900, clock.instant());
-                if (need1650 || needRemind) state.markRun(today, ScheduledJobs.JOB_SYNC_1650, clock.instant());
+            log.info("补执行：同步={}，提醒={}，评论回填={}", needSync, needRemind, needPush);
+            if (needSync) {
+                SyncResult r = syncService.sync(SyncTrigger.CATCH_UP);
+                if (r.success()) {
+                    if (need0900 || needRemind) state.markRun(today, ScheduledJobs.JOB_SYNC_0900, clock.instant());
+                    if (need1650 || needRemind) state.markRun(today, ScheduledJobs.JOB_SYNC_1650, clock.instant());
+                }
             }
+            if (needPush) jobs.runCommentPush0930();
             if (needRemind) {
                 ReminderResult rr = reminderService.sendDailyReminders(today, true);
                 if (rr.success()) state.markRun(today, ScheduledJobs.JOB_REMIND, clock.instant());

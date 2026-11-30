@@ -35,7 +35,8 @@ public final class Models {
     }
 
     public enum SyncTrigger {
-        SCHEDULED_0900("09:00 定时同步"), SCHEDULED_1650("16:50 定时同步"), MANUAL("手动同步"), CATCH_UP("补执行同步");
+        SCHEDULED_0900("上午定时同步"), SCHEDULED_1650("下午定时同步"), MANUAL("手动同步"), CATCH_UP("补执行同步"),
+        AFTER_COMMENT_PUSH("评论回填后同步");
         private final String label;
         SyncTrigger(String label) { this.label = label; }
         public String label() { return label; }

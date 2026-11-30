@@ -17,7 +17,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-    -Description 'QD助手：Jira 未完成任务同步与 17:00 提醒' -Force | Out-Null
+    -Description 'QD助手：Jira 未完成任务同步与 17:58 提醒' -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
 Write-Host "[QD] 已注册并启动计划任务 $TaskName（用户 $user，登录时自动启动）。" -ForegroundColor Green
 Write-Host '[QD] 提示：请把电源计划设为"从不休眠"，否则休眠期间会错过定时点（见 README 第 4 步）。'

@@ -9,6 +9,7 @@ import com.dreame.qd.model.Models.SyncTrigger;
 import com.dreame.qd.model.QdException;
 import com.dreame.qd.rule.WorkdayCalendar;
 import com.dreame.qd.service.AlertService;
+import com.dreame.qd.service.CommentPushService;
 import com.dreame.qd.service.ReminderService;
 import com.dreame.qd.service.SyncService;
 import java.time.Clock;
@@ -26,6 +27,7 @@ public class ScheduledJobs {
     public static final String JOB_SYNC_0900 = "sync0900";
     public static final String JOB_SYNC_1650 = "sync1650";
     public static final String JOB_REMIND = "remind1700";
+    public static final String JOB_COMMENT = "commentPush0930";
     private static final Logger log = LoggerFactory.getLogger(ScheduledJobs.class);
 
     private final SyncService syncService;
@@ -48,18 +50,58 @@ public class ScheduledJobs {
     }
 
     private LocalTime remindDeadline;
+    private CommentPushService commentPush;
+    private LocalTime atSync0900, atSync1650, atRemind, atComment;
 
-    /** 提醒截止时间：定时器延迟到此之后才触发的 17:00 提醒不再发送（默认不限制）。 */
+    /**
+     * 各定时点的钟点。设置后，定时任务只在"当前时间已到该钟点"时才执行：电脑休眠期间错过的定时器会在唤醒时立刻补触发
+     * （例如周末的 17:58 提醒在周一 08:53 触发），这类"过早的补触发"直接跳过，由真正的定点或补执行处理。
+     */
+    public void setScheduledTimes(LocalTime sync0900, LocalTime sync1650, LocalTime remind, LocalTime comment) {
+        this.atSync0900 = sync0900;
+        this.atSync1650 = sync1650;
+        this.atRemind = remind;
+        this.atComment = comment;
+    }
+
+    private boolean tooEarly(String label, LocalTime scheduled) {
+        if (scheduled == null || !LocalTime.now(clock).isBefore(scheduled)) return false;
+        log.warn("{}：触发时刻 {} 早于定点 {}（多半是休眠恢复后定时器补触发），本次跳过", label, LocalTime.now(clock).withNano(0), scheduled);
+        return true;
+    }
+
+    /** 评论回填（可选）：配置了副本表才启用。 */
+    public void setCommentPush(CommentPushService s) { this.commentPush = s; }
+
+    public boolean hasCommentPush() { return commentPush != null; }
+
+    /** 工作日 9:30：把表格里「每日新增评论」写入 Jira；有写入则随后同步一次，让「评论」字段显示出来。 */
+    public void runCommentPush0930() {
+        try {
+            if (commentPush == null) return;
+            LocalDate today = today();
+            if (!isWorkday(today)) { log.info("评论回填：今天不是法定工作日，跳过"); return; }
+            if (tooEarly("评论回填", atComment)) return;
+            var r = commentPush.push(today);
+            if (r.success()) state.markRun(today, JOB_COMMENT, clock.instant());
+            if (r.success() && r.posted() > 0) syncService.sync(SyncTrigger.AFTER_COMMENT_PUSH);
+        } catch (Throwable t) {
+            log.error("评论回填异常：{}", t.toString(), t);
+        }
+    }
+
+    /** 提醒截止时间：定时器延迟到此之后才触发的 每日提醒不再发送（默认不限制）。 */
     public void setRemindDeadline(LocalTime deadline) { this.remindDeadline = deadline; }
 
-    public void runSync0900() { runSync(SyncTrigger.SCHEDULED_0900, JOB_SYNC_0900); }
+    public void runSync0900() { runSync(SyncTrigger.SCHEDULED_0900, JOB_SYNC_0900, atSync0900); }
 
-    public void runSync1650() { runSync(SyncTrigger.SCHEDULED_1650, JOB_SYNC_1650); }
+    public void runSync1650() { runSync(SyncTrigger.SCHEDULED_1650, JOB_SYNC_1650, atSync1650); }
 
-    private void runSync(SyncTrigger trigger, String job) {
+    private void runSync(SyncTrigger trigger, String job, LocalTime scheduled) {
         try {
             LocalDate today = today();
             if (!isWorkday(today)) { log.info("{}：今天不是法定工作日，跳过", trigger.label()); return; }
+            if (tooEarly(trigger.label(), scheduled)) return;
             SyncResult r = syncService.sync(trigger);
             if (r.success()) state.markRun(today, job, clock.instant());
         } catch (Throwable t) {
@@ -70,15 +112,16 @@ public class ScheduledJobs {
     public void runRemind1700() {
         try {
             LocalDate today = today();
-            if (!isWorkday(today)) { log.info("17:00 提醒：今天不是法定工作日，跳过"); return; }
+            if (!isWorkday(today)) { log.info("每日提醒：今天不是法定工作日，跳过"); return; }
+            if (tooEarly("每日提醒", atRemind)) return;
             if (remindDeadline != null && !LocalTime.now(clock).isBefore(remindDeadline)) {
-                log.warn("17:00 提醒触发过晚（已过截止时间 {}，可能是休眠后定时器延迟），不发送", remindDeadline);
+                log.warn("每日提醒触发过晚（已过截止时间 {}，可能是休眠后定时器延迟），不发送", remindDeadline);
                 return;
             }
             ReminderResult r = reminderService.sendDailyReminders(today, false);
             if (r.success()) state.markRun(today, JOB_REMIND, clock.instant());
         } catch (Throwable t) {
-            log.error("17:00 提醒异常：{}", t.toString(), t);
+            log.error("每日提醒异常：{}", t.toString(), t);
         }
     }
 

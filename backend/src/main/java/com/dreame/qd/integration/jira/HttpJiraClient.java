@@ -169,6 +169,27 @@ public class HttpJiraClient implements JiraClient {
         limiter.acquire();
         HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(readTimeout)
                 .header("Authorization", authHeader).header("Accept", "application/json").GET().build();
+        return execute(req, 200, false);
+    }
+
+    /** 在 Issue 下新增一条评论（POST /rest/api/2/issue/{key}/comment，成功返回 201）。 */
+    @Override
+    public void addComment(String issueKey, String body) {
+        limiter.acquire();
+        String json;
+        try {
+            json = mapper.writeValueAsString(java.util.Map.of("body", body));
+        } catch (IOException e) {
+            throw new QdException(ErrorCode.SYS, false, "评论内容无法序列化", e);
+        }
+        HttpRequest req = HttpRequest.newBuilder(URI.create(base() + "/rest/api/2/issue/" + enc(issueKey) + "/comment"))
+                .timeout(readTimeout).header("Authorization", authHeader).header("Accept", "application/json")
+                .header("Content-Type", "application/json; charset=utf-8")
+                .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8)).build();
+        execute(req, 201, true);
+    }
+
+    private JsonNode execute(HttpRequest req, int okStatus, boolean commentCall) {
         HttpResponse<String> resp;
         try {
             resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -179,7 +200,8 @@ public class HttpJiraClient implements JiraClient {
             throw new QdException(ErrorCode.JIRA_TIMEOUT, true, "Jira 超时或网络不可达（" + e.getClass().getSimpleName() + "）", e);
         }
         int s = resp.statusCode();
-        if (s == 200) {
+        if (s == okStatus) {
+            if (commentCall) return null;
             try {
                 return mapper.readTree(resp.body());
             } catch (IOException e) {
@@ -195,6 +217,8 @@ public class HttpJiraClient implements JiraClient {
                     ? "Jira 要求验证码（CAPTCHA_CHALLENGE，登录失败次数过多），请联系 Jira 管理员重置账号登录失败次数"
                     : "Jira 拒绝访问（403），请检查账号权限");
         }
+        if (commentCall && s == 404) throw new QdException(ErrorCode.JIRA_COMMENT, false, "Issue 不存在或无权访问（404），评论未写入");
+        if (commentCall && s == 400) throw new QdException(ErrorCode.JIRA_COMMENT, false, "Jira 拒绝该评论内容（400），评论未写入");
         if (s == 429) throw new QdException(ErrorCode.JIRA_RATE_LIMIT, true, "Jira 限流（429）");
         if (s >= 500) throw new QdException(ErrorCode.JIRA_SERVER, true, "Jira 服务端错误（HTTP " + s + "）");
         throw new QdException(ErrorCode.SYS, false, "Jira 返回未预期状态（HTTP " + s + "）");

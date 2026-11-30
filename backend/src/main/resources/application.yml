@@ -8,8 +8,8 @@ spring:
 qd:
   timezone: Asia/Shanghai
   schedule:
-    sync-times: ["09:00", "16:50"]
-    remind-time: "17:00"
+    sync-times: ["09:00", "17:55"]
+    remind-time: "17:58"
     remind-catchup-deadline: "20:00"        # 02 Q8
     calendar-check: "MON 09:00"             # 每年 12 月起，F4.5
     calendar-check-start: "12-01"

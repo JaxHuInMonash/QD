@@ -63,7 +63,7 @@ public class CardBuilder {
 
     public String undelivered(String date, List<Undelivered> list) {
         ArrayNode els = mapper.createArrayNode();
-        StringBuilder sb = new StringBuilder("**" + date + " 17:00 提醒有 " + list.size() + " 人未送达：**");
+        StringBuilder sb = new StringBuilder("**" + date + " 每日提醒有 " + list.size() + " 人未送达：**");
         for (Undelivered u : list) sb.append("\n· ").append(escape(u.person())).append("：").append(escape(u.reason()));
         sb.append("\n可在管理表格的「例外对应表 / 排除名单」中处理。");
         md(els, sb.toString());
