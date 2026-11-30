@@ -243,6 +243,7 @@ class ServiceTests {
                 try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); }
                 return List.of();
             }
+            public void addComment(String k, String b) {}
             public Optional<JiraUser> findUser(String a) { return Optional.empty(); }
         };
         SyncService s = new SyncService(blocking, contacts, admin, table, taskMapper, retry, alerts, clock);

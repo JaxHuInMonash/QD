@@ -122,9 +122,9 @@ public class SyncService {
             taskMapper.toRow(i, assignee, reporter, syncedAt).ifPresent(r -> desired.put(r.key(), r));
         }
 
-        align("主表格", table, desired, Set.of());
+        Set<String> keep = mirrorGuard.get();
+        align("主表格", table, desired, keep);
         if (!mirrors.isEmpty()) {
-            Set<String> keep = mirrorGuard.get();
             for (int i = 0; i < mirrors.size(); i++) align("副本表格 " + (i + 1), mirrors.get(i), desired, keep);
         }
         return desired.size();
@@ -135,7 +135,7 @@ public class SyncService {
 
     public void setMirrors(List<TaskTableGateway> mirrors) { this.mirrors = List.copyOf(mirrors); }
 
-    /** 副本表里"有待回填评论"的 Issue 编号；这些行即使 Jira 里已完成也暂不删除，等评论写入 Jira 后下次同步再删。 */
+    /** 表里（主表格与副本表）"有待回填评论"的 Issue 编号；这些行即使 Jira 里已完成也暂不删除，等评论写入 Jira 后下次同步再删。 */
     private volatile java.util.function.Supplier<Set<String>> mirrorGuard = Set::of;
 
     public void setMirrorGuard(java.util.function.Supplier<Set<String>> guard) { this.mirrorGuard = guard; }

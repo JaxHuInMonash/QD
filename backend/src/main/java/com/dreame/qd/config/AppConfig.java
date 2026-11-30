@@ -98,15 +98,13 @@ public class AppConfig {
 
     @Bean AlertService alertService(MessageGateway g, CardBuilder c, Clock clock) { return new AlertService(g, c, props, clock); }
 
+    /** 评论收件箱：「全部任务」与「个人清单」两张表的「每日新增评论」合并处理。 */
     @Bean CommentInbox commentInbox(BitableClient c) {
-        String mine = props.getFeishu().getMain().getMineTableId();
-        if (mine == null || mine.isBlank()) {
-            return new CommentInbox() {
-                @Override public java.util.List<Pending> listPending() { return java.util.List.of(); }
-                @Override public void clear(String recordId) {}
-            };
-        }
-        return new BitableCommentInbox(c, props, mine);
+        var main = props.getFeishu().getMain();
+        java.util.List<CommentInbox> parts = new java.util.ArrayList<>();
+        parts.add(new BitableCommentInbox(c, props, main.getTaskTableId()));
+        if (main.getMineTableId() != null && !main.getMineTableId().isBlank()) parts.add(new BitableCommentInbox(c, props, main.getMineTableId()));
+        return new com.dreame.qd.integration.feishu.CompositeCommentInbox(parts);
     }
 
     @Bean CommentLedger commentLedger(ObjectMapper mapper) {
@@ -121,12 +119,13 @@ public class AppConfig {
     @Bean SyncService syncService(JiraClient jira, ContactGateway contacts, AdminConfigRepository admin, TaskTableGateway table,
                                   BitableClient bitable, CommentInbox inbox, TaskMapper tm, RetryExecutor retry, AlertService alerts, Clock clock) {
         SyncService svc = new SyncService(jira, contacts, admin, table, tm, retry, alerts, clock);
+        svc.setMirrorGuard(() -> inbox.listPending().stream().map(CommentInbox.Pending::key).collect(java.util.stream.Collectors.toSet()));
         String mine = props.getFeishu().getMain().getMineTableId();
         if (mine != null && !mine.isBlank()) {
             svc.setMirrors(java.util.List.of(new BitableTaskTableGateway(bitable, props, tm, mine)));
-            svc.setMirrorGuard(() -> inbox.listPending().stream().map(CommentInbox.Pending::key).collect(java.util.stream.Collectors.toSet()));
-            log.info("同步将同时写入副本表格（我的未完成任务）：{}；评论回填每个工作日 {}", mine, props.getSchedule().getCommentPushTime());
+            log.info("同步将同时写入副本表格（个人清单）：{}", mine);
         }
+        log.info("评论回填每个工作日 {}（全部任务与个人清单）", props.getSchedule().getCommentPushTime());
         return svc;
     }
 
@@ -146,8 +145,7 @@ public class AppConfig {
         var sc = props.getSchedule();
         jobs.setScheduledTimes(ConfigValidator.parseTime(sc.getSyncTimes().get(0)), ConfigValidator.parseTime(sc.getSyncTimes().get(1)),
                 ConfigValidator.parseTime(sc.getRemindTime()), ConfigValidator.parseTime(sc.getCommentPushTime()));
-        String mine = props.getFeishu().getMain().getMineTableId();
-        if (mine != null && !mine.isBlank()) jobs.setCommentPush(commentPush);
+        jobs.setCommentPush(commentPush);
         return jobs;
     }
 
@@ -184,6 +182,13 @@ public class AppConfig {
             scheduler.schedule(jobs::runCommentPush0930, cron(s.getCommentPushTime(), "*"));
             String[] cal = ConfigValidator.parseCalendarCheck(s.getCalendarCheck());
             scheduler.schedule(jobs::runCalendarCheck, cron(cal[1], cal[0]));
+            if (!s.getRemindRetryAt().isBlank()) {
+                java.time.Instant at = java.time.LocalDateTime.parse(s.getRemindRetryAt()).atZone(zone).toInstant();
+                if (at.isAfter(java.time.Instant.now())) {
+                    scheduler.schedule(jobs::runRemindRetry, at);
+                    log.info("已安排一次性补发提醒：{}（只发送当天未送达的人）", s.getRemindRetryAt());
+                } else log.info("一次性补发提醒时间 {} 已过，不再安排", s.getRemindRetryAt());
+            }
             scheduler.execute(catchUp::runOnStartup);
             // 休眠 / 断网 / 定时器延迟后恢复：每 5 分钟检查一次是否有错过的定时点（首次检查在 5 分钟后）
             scheduler.scheduleWithFixedDelay(catchUp::runPeriodic, java.time.Instant.now().plus(java.time.Duration.ofMinutes(5)), java.time.Duration.ofMinutes(5));

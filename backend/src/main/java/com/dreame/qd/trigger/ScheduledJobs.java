@@ -125,6 +125,17 @@ public class ScheduledJobs {
         }
     }
 
+    /** 一次性补发：只给当天还没送达的人发送每日提醒（已送达的跳过），不影响正常的提醒时间。 */
+    public void runRemindRetry() {
+        try {
+            LocalDate today = today();
+            if (!isWorkday(today)) { log.info("补发提醒：今天不是法定工作日，跳过"); return; }
+            reminderService.sendDailyReminders(today, true);
+        } catch (Throwable t) {
+            log.error("补发提醒异常：{}", t.toString(), t);
+        }
+    }
+
     /** 每周一 09:00：12 月 1 日起，次年日历未录入则提醒运维与备份；同一天只提醒一次。 */
     public void runCalendarCheck() {
         try {

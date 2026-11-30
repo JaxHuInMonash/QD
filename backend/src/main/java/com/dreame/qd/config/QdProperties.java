@@ -25,7 +25,8 @@ public class QdProperties {
     public static class Schedule {
         private List<String> syncTimes = new ArrayList<>(List.of("09:00", "17:55"));
         private String remindTime = "17:58";
-        private String commentPushTime = "09:30";   // 评论回填（仅配置了副本表时启用）
+        private String commentPushTime = "09:30";   // 评论回填（全部任务与个人清单）
+        private String remindRetryAt = "";         // 一次性补发提醒的时间，如 "2026-11-30T16:00"；留空不启用；只发送当天尚未送达的人
         private String remindCatchupDeadline = "20:00";
         private String calendarCheck = "MON 09:00";
         private String calendarCheckStart = "12-01";
@@ -34,6 +35,8 @@ public class QdProperties {
         public String getRemindTime() { return remindTime; }
         public String getCommentPushTime() { return commentPushTime; }
         public void setCommentPushTime(String v) { this.commentPushTime = v; }
+        public String getRemindRetryAt() { return remindRetryAt; }
+        public void setRemindRetryAt(String v) { this.remindRetryAt = v == null ? "" : v.trim(); }
         public void setRemindTime(String v) { this.remindTime = v; }
         public String getRemindCatchupDeadline() { return remindCatchupDeadline; }
         public void setRemindCatchupDeadline(String v) { this.remindCatchupDeadline = v; }

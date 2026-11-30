@@ -48,6 +48,10 @@ public final class ConfigValidator {
         LocalTime remind = time(e, p.getSchedule().getRemindTime(), "qd.schedule.remind-time");
         LocalTime deadline = time(e, p.getSchedule().getRemindCatchupDeadline(), "qd.schedule.remind-catchup-deadline");
         time(e, p.getSchedule().getCommentPushTime(), "qd.schedule.comment-push-time");
+        String retryAt = p.getSchedule().getRemindRetryAt();
+        if (!retryAt.isBlank()) {
+            try { java.time.LocalDateTime.parse(retryAt); } catch (RuntimeException ex) { e.add("qd.schedule.remind-retry-at 格式应为 \"2026-11-30T16:00\"（留空表示不启用）：" + retryAt); }
+        }
         if (remind != null && deadline != null && !deadline.isAfter(remind)) e.add("qd.schedule.remind-catchup-deadline 必须晚于 remind-time");
         if (p.getSchedule().getCalendarCheck() == null || !CALENDAR_CHECK.matcher(p.getSchedule().getCalendarCheck()).matches()) {
             e.add("qd.schedule.calendar-check 格式应为 \"MON 09:00\"");

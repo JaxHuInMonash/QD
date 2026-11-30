@@ -1,12 +1,14 @@
-2026-11-30 09:53:53.367 INFO  [main] c.d.q.QdAssistantApplication - Starting QdAssistantApplication v0.1.0 using Java 25.0.5.1 with PID 12664 (D:\QD\backend\target\qd-assistant-0.1.0.jar started by magiclab in D:\QD\deploy\local)
-2026-11-30 09:53:53.369 INFO  [main] c.d.q.QdAssistantApplication - No active profile set, falling back to 1 default profile: "default"
-2026-11-30 09:53:54.290 INFO  [main] c.d.q.c.AppConfig - 同步将同时写入副本表格（我的未完成任务）：tblPPRpQa8MMZHKK；评论回填每个工作日 09:30
-2026-11-30 09:53:54.460 INFO  [main] c.d.q.QdAssistantApplication - Started QdAssistantApplication in 1.7 seconds (process running for 2.085)
-2026-11-30 09:53:54.918 INFO  [main] c.d.q.t.LongConnectionListener - 飞书长连接已启动（App ID cli_ab8f80e2a9b99cf7）
-2026-11-30 09:53:54.927 INFO  [main] c.d.q.c.AppConfig - QD助手已启动：同步 [09:00, 17:55]，提醒 17:58，补发截止 20:00
-2026-11-30 09:53:55.142 INFO  [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Listener - connected to wss://msg-frontier.feishu.cn/ws/v2?fpid=493&aid=552564&device_id=7713776806801280263&access_key=d5aa549a981e2c6237c39f4e7665b776&service_id=33554678&ticket=1100df66-ca71-4398-b44b-feaaeda17372 [conn_id=7713776806801280263]
+2026-11-30 18:04:38.893 INFO  [main] c.d.q.QdAssistantApplication - Starting QdAssistantApplication v0.1.0 using Java 25.0.5.1 with PID 18152 (D:\QD\backend\target\qd-assistant-0.1.0.jar started by magiclab in D:\QD\deploy\local)
+2026-11-30 18:04:38.895 INFO  [main] c.d.q.QdAssistantApplication - No active profile set, falling back to 1 default profile: "default"
+2026-11-30 18:04:39.982 INFO  [main] c.d.q.c.AppConfig - 同步将同时写入副本表格（个人清单）：tblPPRpQa8MMZHKK
+2026-11-30 18:04:39.984 INFO  [main] c.d.q.c.AppConfig - 评论回填每个工作日 09:30（全部任务与个人清单）
+2026-11-30 18:04:40.171 INFO  [main] c.d.q.QdAssistantApplication - Started QdAssistantApplication in 2.013 seconds (process running for 2.568)
+2026-11-30 18:04:40.765 INFO  [main] c.d.q.t.LongConnectionListener - 飞书长连接已启动（App ID cli_ab8f80e2a9b99cf7）
+2026-11-30 18:04:40.778 INFO  [main] c.d.q.c.AppConfig - 一次性补发提醒时间 2026-11-30T16:00 已过，不再安排
+2026-11-30 18:04:40.779 INFO  [main] c.d.q.c.AppConfig - QD助手已启动：同步 [09:00, 17:55]，提醒 17:58，补发截止 20:00
+2026-11-30 18:04:40.964 INFO  [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Listener - connected to wss://msg-frontier.feishu.cn/ws/v2?fpid=493&aid=552564&device_id=7713903298759691566&access_key=20be97550a213117b1e27ec8a448bc71&service_id=33554678&ticket=832c2589-9f1e-4c27-b4dd-b114b7db0683 [conn_id=7713903298759691566]
 WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
 WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.lark.oapi.google.protobuf.UnsafeUtil$MemoryAccessor (jar:nested:/D:/QD/backend/target/qd-assistant-0.1.0.jar/!BOOT-INF/lib/larksuite-oapi-shaded-protobuf-2.4.6.jar!/)
 WARNING: Please consider reporting this to the maintainers of class com.lark.oapi.google.protobuf.UnsafeUtil$MemoryAccessor
 WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
-2026-11-30 09:53:58.412 INFO  [qd-job-1] c.d.q.t.CatchUpRunner - 补执行：当天无错过的定时点
+2026-11-30 18:04:43.966 INFO  [qd-job-1] c.d.q.t.CatchUpRunner - 补执行：当天无错过的定时点
