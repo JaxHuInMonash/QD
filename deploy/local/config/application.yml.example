@@ -13,5 +13,16 @@ qd:
       exclude-table-id: "<排除名单 table_id>"
       mapping-table-id: "<例外对应表 table_id>"
       holiday-table-id: "<节假日日历 table_id>"
+      notify-group-table-id: ""   # 可选：「经办人通知群」兜底表 table_id（Jira 账号 → 群）；留空则不启用兜底
     ops-open-ids: ["ou_ce2d5e6662db0ffb28d283578dece818"]   # 运维负责人：胡桓康
     backup-open-ids: ["<朱卓 open_id>"]                      # 备份负责人
+
+# ---- 以下均为可选 ----
+# Story 关联 Bug 群通知：每个工作日 10:00 向各「通知群」发汇总；同步成功后检测经办人 / 评论变化并发变更通知。
+#   bug-notify:
+#     enabled: true
+#     time: "10:00"
+#     max-bugs-per-card: 40
+# 多实例（同一飞书应用，如另有【急速搬运】实例）：只让一个实例建立长连接（响应 #QD立即同步），并通过信号文件通知其他实例：
+#   本实例：  manual-sync-relay-to: ["D:/QD/deploy/local-move/data/manual-sync.signal"]
+#   其他实例：manual-sync-relay-from: "D:/QD/deploy/local-move/data/manual-sync.signal"   并设置  feishu.long-connection: false
