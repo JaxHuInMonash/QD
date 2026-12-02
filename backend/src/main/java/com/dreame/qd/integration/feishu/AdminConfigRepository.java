@@ -64,6 +64,19 @@ public class AdminConfigRepository {
         return out;
     }
 
+    /** 「经办人通知群」兜底表：小写 Jira 账号 → 群名称 / 群 ID。未配置该表时返回空；同账号多行取第一行。 */
+    public Map<String, String> loadNotifyGroups() {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (cfg.getNotifyGroupTableId().isBlank()) return out;
+        for (Record r : client.searchAll(cfg.getAppToken(), cfg.getNotifyGroupTableId(), List.of("Jira 账号", "通知群", "备注"))) {
+            String acc = BitableClient.text(r.fields().get("Jira 账号"));
+            String group = BitableClient.text(r.fields().get("通知群"));
+            if (acc == null || acc.isBlank() || group == null || group.isBlank()) continue;
+            if (out.putIfAbsent(AccountMapper.normalize(acc), group.trim()) != null) log.warn("经办人通知群表中 Jira 账号 {} 有多行，已取第一行", acc);
+        }
+        return out;
+    }
+
     List<Holiday> loadHolidays() {
         Map<LocalDate, Holiday> byDate = new HashMap<>();
         for (Record r : client.searchAll(cfg.getAppToken(), cfg.getHolidayTableId(), List.of("日期", "类型", "名称"))) {

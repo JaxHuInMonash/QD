@@ -1,14 +1,27 @@
-2026-11-30 18:04:38.893 INFO  [main] c.d.q.QdAssistantApplication - Starting QdAssistantApplication v0.1.0 using Java 25.0.5.1 with PID 18152 (D:\QD\backend\target\qd-assistant-0.1.0.jar started by magiclab in D:\QD\deploy\local)
-2026-11-30 18:04:38.895 INFO  [main] c.d.q.QdAssistantApplication - No active profile set, falling back to 1 default profile: "default"
-2026-11-30 18:04:39.982 INFO  [main] c.d.q.c.AppConfig - 同步将同时写入副本表格（个人清单）：tblPPRpQa8MMZHKK
-2026-11-30 18:04:39.984 INFO  [main] c.d.q.c.AppConfig - 评论回填每个工作日 09:30（全部任务与个人清单）
-2026-11-30 18:04:40.171 INFO  [main] c.d.q.QdAssistantApplication - Started QdAssistantApplication in 2.013 seconds (process running for 2.568)
-2026-11-30 18:04:40.765 INFO  [main] c.d.q.t.LongConnectionListener - 飞书长连接已启动（App ID cli_ab8f80e2a9b99cf7）
-2026-11-30 18:04:40.778 INFO  [main] c.d.q.c.AppConfig - 一次性补发提醒时间 2026-11-30T16:00 已过，不再安排
-2026-11-30 18:04:40.779 INFO  [main] c.d.q.c.AppConfig - QD助手已启动：同步 [09:00, 17:55]，提醒 17:58，补发截止 20:00
-2026-11-30 18:04:40.964 INFO  [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Listener - connected to wss://msg-frontier.feishu.cn/ws/v2?fpid=493&aid=552564&device_id=7713903298759691566&access_key=20be97550a213117b1e27ec8a448bc71&service_id=33554678&ticket=832c2589-9f1e-4c27-b4dd-b114b7db0683 [conn_id=7713903298759691566]
+2026-12-02 11:21:40.129 INFO  [main] c.d.q.QdAssistantApplication - Starting QdAssistantApplication v0.1.0 using Java 25.0.5.1 with PID 38964 (D:\QD\backend\target\qd-assistant-0.1.0.jar started by magiclab in D:\QD\deploy\local)
+2026-12-02 11:21:40.132 INFO  [main] c.d.q.QdAssistantApplication - No active profile set, falling back to 1 default profile: "default"
+2026-12-02 11:21:41.632 INFO  [main] c.d.q.c.AppConfig - Story 关联 Bug 群通知已启用：每个工作日 10:00 发送汇总，同步成功后检测变更
+2026-12-02 11:21:41.635 INFO  [main] c.d.q.c.AppConfig - 同步将同时写入副本表格（个人清单）：tblPPRpQa8MMZHKK
+2026-12-02 11:21:41.636 INFO  [main] c.d.q.c.AppConfig - 评论回填每个工作日 09:30（全部任务与个人清单）
+2026-12-02 11:21:41.983 INFO  [main] c.d.q.QdAssistantApplication - Started QdAssistantApplication in 2.834 seconds (process running for 3.386)
+2026-12-02 11:21:42.483 INFO  [main] c.d.q.t.LongConnectionListener - 飞书长连接已启动（App ID cli_ab8f80e2a9b99cf7）
+2026-12-02 11:21:42.493 INFO  [main] c.d.q.c.AppConfig - QD助手已启动：同步 [09:00, 17:55]，提醒 17:58，补发截止 20:00
+2026-12-02 11:21:42.666 INFO  [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Listener - connected to wss://msg-frontier.feishu.cn/ws/v2?fpid=493&aid=552564&device_id=7714541639037193510&access_key=c031715d069abce83c1aea5e057491b7&service_id=33554678&ticket=22d748dc-e96c-45af-b34d-bfd35a2caec0 [conn_id=7714541639037193510]
 WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
 WARNING: sun.misc.Unsafe::arrayBaseOffset has been called by com.lark.oapi.google.protobuf.UnsafeUtil$MemoryAccessor (jar:nested:/D:/QD/backend/target/qd-assistant-0.1.0.jar/!BOOT-INF/lib/larksuite-oapi-shaded-protobuf-2.4.6.jar!/)
 WARNING: Please consider reporting this to the maintainers of class com.lark.oapi.google.protobuf.UnsafeUtil$MemoryAccessor
 WARNING: sun.misc.Unsafe::arrayBaseOffset will be removed in a future release
-2026-11-30 18:04:43.966 INFO  [qd-job-1] c.d.q.t.CatchUpRunner - 补执行：当天无错过的定时点
+2026-12-02 11:21:45.517 INFO  [qd-job-1] c.d.q.t.CatchUpRunner - 补执行：当天无错过的定时点
+2026-12-02 11:24:37.471 INFO  [pool-2-thread-4] c.d.q.t.ManualSyncHandler - 收到立即同步请求（messageType=interactive, senderType=user, chat=oc_3be1b5019251ee26e6f41fe22c653e4b）
+2026-12-02 11:24:37.488 INFO  [pool-2-thread-4] c.d.q.t.ManualSyncHandler - 已通知其他实例立即同步：D:\QD\deploy\local-move\data\manual-sync.signal
+2026-12-02 11:24:40.977 INFO  [manual-sync] c.d.q.i.j.HttpJiraClient - Jira 查询完成：共 280 条（跳过 0 条）
+2026-12-02 11:24:54.173 INFO  [manual-sync] c.d.q.s.SyncService - 主表格对齐：新增 0，更新 280，删除 0
+2026-12-02 11:25:03.164 INFO  [manual-sync] c.d.q.s.SyncService - 副本表格 1对齐：新增 0，更新 280，删除 0
+2026-12-02 11:25:07.594 INFO  [manual-sync] c.d.q.i.j.HttpJiraClient - Story 问题链接：6 个 Story 共关联 16 个 Bug
+2026-12-02 11:25:10.291 INFO  [manual-sync] c.d.q.s.BugNotifyService - Bug 变更通知已发送：群「Jira问题QD展示」，1 个 Bug
+2026-12-02 11:25:10.296 INFO  [manual-sync] c.d.q.s.SyncService - 手动同步完成：280 条未完成任务，耗时 25675 ms
+2026-12-02 13:35:44.943 ERROR [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Listener - java.net.SocketException: Connection reset
+2026-12-02 13:35:44.948 INFO  [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Client - disconnected to wss://msg-frontier.feishu.cn/ws/v2?fpid=493&aid=552564&device_id=7714541639037193510&access_key=c031715d069abce83c1aea5e057491b7&service_id=33554678&ticket=22d748dc-e96c-45af-b34d-bfd35a2caec0 [conn_id=7714541639037193510]
+2026-12-02 13:35:44.948 INFO  [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Client - start reconnecting...
+2026-12-02 13:35:48.218 INFO  [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Client - trying to reconnect for the 1st time
+2026-12-02 13:35:48.617 INFO  [OkHttp https://msg-frontier.feishu.cn/...] c.l.oapi.ws.Listener - connected to wss://msg-frontier.feishu.cn/ws/v2?fpid=493&aid=552564&device_id=7714576173377146056&access_key=9a42da5cf8c0f3526449b39facbe2c3f&service_id=33554678&ticket=b550e03f-4306-43c6-bedc-cfd9117e0b05 [conn_id=7714576173377146056]

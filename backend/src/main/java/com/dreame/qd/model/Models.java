@@ -132,4 +132,15 @@ public final class Models {
 
     public record ReminderResult(boolean success, String code, String message, Instant finishedAt,
                                  int sentCount, int skippedCount, int retriedCount, List<Undelivered> undelivered) {}
+
+    // ---------- Story 关联 Bug 群通知 ----------
+
+    /** 群汇总里的一行 Bug。openId 非空时卡片里 @ 该人；否则显示 personText（如"张三（未对应）""未分配"）。 */
+    public record BugLine(String key, String url, String title, String status, String openId, String personText) {}
+
+    public record StoryBugs(String storyKey, String storyUrl, String storyTitle, List<BugLine> bugs) {}
+
+    /** 变更通知里的一个 Bug：changes 为变更描述（每项一行）；@ 的是当前经办人。 */
+    public record BugChange(String key, String url, String title, String storyKey, List<String> changes,
+                            String openId, String personText) {}
 }

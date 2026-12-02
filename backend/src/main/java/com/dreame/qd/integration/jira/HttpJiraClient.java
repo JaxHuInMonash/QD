@@ -88,6 +88,51 @@ public class HttpJiraClient implements JiraClient {
         }
     }
 
+    private static final int KEY_CHUNK = 50;
+
+    @Override
+    public java.util.Map<String, List<JiraIssue>> fetchLinkedBugs(java.util.Collection<String> storyKeys) {
+        java.util.Set<String> bugTypes = new java.util.HashSet<>(cfg.getIssueTypes().getOrDefault("Bug", List.of()));
+        java.util.Map<String, List<String>> linked = new java.util.LinkedHashMap<>();
+        List<String> stories = new ArrayList<>(new java.util.LinkedHashSet<>(storyKeys));
+        for (int i = 0; i < stories.size(); i += KEY_CHUNK) {
+            List<String> chunk = stories.subList(i, Math.min(i + KEY_CHUNK, stories.size()));
+            JsonNode root = get(base() + "/rest/api/2/search?jql=" + enc("key in (" + String.join(",", chunk) + ")")
+                    + "&fields=issuelinks&startAt=0&maxResults=" + KEY_CHUNK);
+            for (JsonNode n : root.path("issues")) {
+                String storyKey = text(n, "key");
+                for (JsonNode l : n.path("fields").path("issuelinks")) {
+                    JsonNode other = l.hasNonNull("outwardIssue") ? l.get("outwardIssue") : l.path("inwardIssue");
+                    String bugKey = text(other, "key");
+                    String type = text(other.path("fields").path("issuetype"), "name");
+                    if (storyKey != null && bugKey != null && type != null && bugTypes.contains(type)) {
+                        List<String> list = linked.computeIfAbsent(storyKey, k -> new ArrayList<>());
+                        if (!list.contains(bugKey)) list.add(bugKey);
+                    }
+                }
+            }
+        }
+        List<String> bugKeys = new ArrayList<>(linked.values().stream().flatMap(List::stream)
+                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new)));
+        java.util.Map<String, JiraIssue> bugs = new java.util.HashMap<>();
+        for (int i = 0; i < bugKeys.size(); i += KEY_CHUNK) {
+            List<String> chunk = bugKeys.subList(i, Math.min(i + KEY_CHUNK, bugKeys.size()));
+            JsonNode root = get(base() + "/rest/api/2/search?jql=" + enc("key in (" + String.join(",", chunk) + ")")
+                    + "&fields=" + fields() + "&expand=renderedFields&startAt=0&maxResults=" + KEY_CHUNK);
+            for (JsonNode n : root.path("issues")) {
+                JiraIssue b = parseIssue(n);
+                if (b != null) bugs.put(b.key(), b);
+            }
+        }
+        java.util.Map<String, List<JiraIssue>> out = new java.util.LinkedHashMap<>();
+        linked.forEach((story, keys) -> {
+            List<JiraIssue> list = keys.stream().map(bugs::get).filter(java.util.Objects::nonNull).toList();
+            if (!list.isEmpty()) out.put(story, list);
+        });
+        log.info("Story 问题链接：{} 个 Story 共关联 {} 个 Bug", out.size(), bugs.size());
+        return out;
+    }
+
     // ---------------- 解析 ----------------
 
     JiraIssue parseIssue(JsonNode n) {

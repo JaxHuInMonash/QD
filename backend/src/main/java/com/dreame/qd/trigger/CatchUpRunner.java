@@ -35,6 +35,10 @@ public class CatchUpRunner {
     private final LocalTime remindTime;
     private final LocalTime deadline;
     private LocalTime commentPushTime;
+    private LocalTime bugNotifyTime;
+
+    /** Story 关联 Bug 群汇总的定时点（可选）；设置后错过的汇总也会补发（过了提醒截止时间则不补）。 */
+    public void setBugNotifyTime(LocalTime t) { this.bugNotifyTime = t; }
 
     /** 评论回填的定时点（可选）；设置后休眠 / 断网恢复时也会补跑错过的回填。 */
     public void setCommentPushTime(LocalTime t) { this.commentPushTime = t; }
@@ -78,8 +82,10 @@ public class CatchUpRunner {
                     && claim(oncePerPoint, today, ScheduledJobs.JOB_REMIND);
             boolean needPush = commentPushTime != null && jobs.hasCommentPush() && due(now, commentPushTime, grace)
                     && !s.runs().containsKey(ScheduledJobs.JOB_COMMENT) && claim(oncePerPoint, today, ScheduledJobs.JOB_COMMENT);
+            boolean needBug = bugNotifyTime != null && jobs.hasBugNotify() && due(now, bugNotifyTime, grace) && now.isBefore(deadline)
+                    && !s.runs().containsKey(ScheduledJobs.JOB_BUG_NOTIFY) && claim(oncePerPoint, today, ScheduledJobs.JOB_BUG_NOTIFY);
             boolean needSync = need0900 || need1650 || needRemind;
-            if (!needSync && !needPush) {
+            if (!needSync && !needPush && !needBug) {
                 if (!oncePerPoint) log.info("补执行：当天无错过的定时点");
                 return;
             }
@@ -93,6 +99,7 @@ public class CatchUpRunner {
                 }
             }
             if (needPush) jobs.runCommentPush0930();
+            if (needBug) jobs.runBugNotify1000();
             if (needRemind) {
                 ReminderResult rr = reminderService.sendDailyReminders(today, true);
                 if (rr.success()) state.markRun(today, ScheduledJobs.JOB_REMIND, clock.instant());

@@ -59,6 +59,23 @@ public class BitableTaskTableGateway implements TaskTableGateway {
         this.tableId = tableId;
     }
 
+    static final String F_NOTIFY_GROUP = "通知群";
+
+    @Override
+    public Map<String, String> notifyGroups() {
+        Map<String, String> out = new LinkedHashMap<>();
+        try {
+            for (Record r : client.searchAll(cfg.getAppToken(), tableId, List.of(F_KEY, F_NOTIFY_GROUP))) {
+                String key = BitableClient.text(r.fields().get(F_KEY));
+                String group = BitableClient.text(r.fields().get(F_NOTIFY_GROUP));
+                if (key != null && !key.isBlank() && group != null && !group.isBlank()) out.put(key.trim(), group.trim());
+            }
+        } catch (com.dreame.qd.model.QdException e) {
+            log.warn("读取「通知群」列失败（表格是否已新增该列？）：{}", e.summary());
+        }
+        return out;
+    }
+
     @Override
     public List<TaskRow> listAll() {
         List<TaskRow> out = new ArrayList<>();

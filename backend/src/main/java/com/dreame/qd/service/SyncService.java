@@ -62,6 +62,19 @@ public class SyncService {
     /** 最近一次成功同步的开始时间（本进程内）；未同步过为空。 */
     public Instant lastSuccessAt() { return lastSuccessAt; }
 
+    private volatile Runnable afterSync = () -> { };
+
+    /** 每次同步成功后执行（如 Bug 变更检测）。异常只写日志，不影响同步结果。 */
+    public void setAfterSync(Runnable r) { this.afterSync = r; }
+
+    private void runAfterSync() {
+        try {
+            afterSync.run();
+        } catch (Throwable t) {
+            log.error("同步后处理异常：{}", t.toString(), t);
+        }
+    }
+
     public boolean isRunning() { return lock.isLocked(); }
 
     public SyncResult sync(SyncTrigger trigger) {
@@ -76,6 +89,7 @@ public class SyncService {
             long ms = (System.nanoTime() - t0) / 1_000_000;
             if (outcome.success()) {
                 lastSuccessAt = startedAt;
+                runAfterSync();
                 String msg = trigger.label() + "完成：" + outcome.value() + " 条未完成任务"
                         + (outcome.retried() > 0 ? "（首次失败，重试成功）" : "");
                 log.info("{}，耗时 {} ms", msg, ms);

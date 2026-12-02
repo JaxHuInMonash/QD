@@ -58,6 +58,10 @@ public final class ConfigValidator {
         }
         try { parseMonthDay(p.getSchedule().getCalendarCheckStart()); } catch (RuntimeException ex) { e.add("qd.schedule.calendar-check-start 格式应为 \"12-01\""); }
 
+        if (p.getBugNotify().isEnabled()) {
+            time(e, p.getBugNotify().getTime(), "qd.bug-notify.time");
+            if (p.getBugNotify().getMaxBugsPerCard() < 1) e.add("qd.bug-notify.max-bugs-per-card 应大于 0");
+        }
         need(e, p.getStorage().getStateFile(), "qd.storage.state-file");
         return e;
     }

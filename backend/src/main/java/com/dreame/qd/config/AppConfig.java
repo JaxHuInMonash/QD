@@ -25,6 +25,10 @@ import com.dreame.qd.service.ReminderService;
 import com.dreame.qd.service.RetryExecutor;
 import com.dreame.qd.service.SyncService;
 import com.dreame.qd.trigger.CatchUpRunner;
+import com.dreame.qd.integration.feishu.ChatGateway;
+import com.dreame.qd.integration.feishu.FeishuChatGateway;
+import com.dreame.qd.integration.local.BugSnapshotStore;
+import com.dreame.qd.service.BugNotifyService;
 import com.dreame.qd.trigger.LongConnectionListener;
 import com.dreame.qd.trigger.ManualSyncHandler;
 import com.dreame.qd.trigger.ScheduledJobs;
@@ -116,9 +120,27 @@ public class AppConfig {
         return new CommentPushService(inbox, jira, ledger, retry, alerts, clock);
     }
 
+    @Bean ChatGateway chatGateway(FeishuHttp http) { return new FeishuChatGateway(http); }
+
+    @Bean BugSnapshotStore bugSnapshotStore(ObjectMapper mapper) {
+        return new BugSnapshotStore(Path.of(props.getStorage().getStateFile()).resolveSibling("bug-snapshot.json"), mapper);
+    }
+
+    @Bean BugNotifyService bugNotifyService(TaskTableGateway table, JiraClient jira, AdminConfigRepository admin, ContactGateway contacts,
+                                            ChatGateway chats, CardBuilder cards, BugSnapshotStore snapshots, DailyStateStore state,
+                                            RetryExecutor retry, AlertService alerts, Clock clock) {
+        return new BugNotifyService(table, jira, admin, contacts, chats, cards, snapshots, state, retry, alerts, clock,
+                props.getJira().getBaseUrl(), props.getBugNotify().getMaxBugsPerCard());
+    }
+
     @Bean SyncService syncService(JiraClient jira, ContactGateway contacts, AdminConfigRepository admin, TaskTableGateway table,
-                                  BitableClient bitable, CommentInbox inbox, TaskMapper tm, RetryExecutor retry, AlertService alerts, Clock clock) {
+                                  BitableClient bitable, CommentInbox inbox, TaskMapper tm, RetryExecutor retry, AlertService alerts, Clock clock,
+                                  BugNotifyService bugNotify) {
         SyncService svc = new SyncService(jira, contacts, admin, table, tm, retry, alerts, clock);
+        if (props.getBugNotify().isEnabled()) {
+            svc.setAfterSync(bugNotify::detectChanges);
+            log.info("Story 关联 Bug 群通知已启用：每个工作日 {} 发送汇总，同步成功后检测变更", props.getBugNotify().getTime());
+        }
         svc.setMirrorGuard(() -> inbox.listPending().stream().map(CommentInbox.Pending::key).collect(java.util.stream.Collectors.toSet()));
         String mine = props.getFeishu().getMain().getMineTableId();
         if (mine != null && !mine.isBlank()) {
@@ -139,13 +161,14 @@ public class AppConfig {
     }
 
     @Bean ScheduledJobs scheduledJobs(SyncService sync, ReminderService reminder, AdminConfigRepository admin, AlertService alerts,
-                                      DailyStateStore state, Clock clock, CommentPushService commentPush) {
+                                      DailyStateStore state, Clock clock, CommentPushService commentPush, BugNotifyService bugNotify) {
         ScheduledJobs jobs = new ScheduledJobs(sync, reminder, admin, alerts, state, clock, ConfigValidator.parseMonthDay(props.getSchedule().getCalendarCheckStart()));
         jobs.setRemindDeadline(ConfigValidator.parseTime(props.getSchedule().getRemindCatchupDeadline()));
         var sc = props.getSchedule();
         jobs.setScheduledTimes(ConfigValidator.parseTime(sc.getSyncTimes().get(0)), ConfigValidator.parseTime(sc.getSyncTimes().get(1)),
                 ConfigValidator.parseTime(sc.getRemindTime()), ConfigValidator.parseTime(sc.getCommentPushTime()));
         jobs.setCommentPush(commentPush);
+        if (props.getBugNotify().isEnabled()) jobs.setBugNotify(bugNotify, ConfigValidator.parseTime(props.getBugNotify().getTime()));
         return jobs;
     }
 
@@ -155,6 +178,7 @@ public class AppConfig {
                 ConfigValidator.parseTime(s.getSyncTimes().get(1)), ConfigValidator.parseTime(s.getRemindTime()),
                 ConfigValidator.parseTime(s.getRemindCatchupDeadline()));
         runner.setCommentPushTime(ConfigValidator.parseTime(s.getCommentPushTime()));
+        if (props.getBugNotify().isEnabled()) runner.setBugNotifyTime(ConfigValidator.parseTime(props.getBugNotify().getTime()));
         return runner;
     }
 
@@ -184,6 +208,7 @@ public class AppConfig {
             scheduler.schedule(jobs::runSync1650, cron(s.getSyncTimes().get(1), "*"));
             scheduler.schedule(jobs::runRemind1700, cron(s.getRemindTime(), "*"));
             scheduler.schedule(jobs::runCommentPush0930, cron(s.getCommentPushTime(), "*"));
+            if (props.getBugNotify().isEnabled()) scheduler.schedule(jobs::runBugNotify1000, cron(props.getBugNotify().getTime(), "*"));
             String[] cal = ConfigValidator.parseCalendarCheck(s.getCalendarCheck());
             scheduler.schedule(jobs::runCalendarCheck, cron(cal[1], cal[0]));
             if (!s.getRemindRetryAt().isBlank()) {

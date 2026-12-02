@@ -1,5 +1,8 @@
 package com.dreame.qd.integration.feishu;
 
+import com.dreame.qd.model.Models.BugChange;
+import com.dreame.qd.model.Models.BugLine;
+import com.dreame.qd.model.Models.StoryBugs;
 import com.dreame.qd.model.Models.ReminderItem;
 import com.dreame.qd.model.Models.ReminderMessage;
 import com.dreame.qd.model.Models.ReminderSection;
@@ -110,5 +113,54 @@ public class CardBuilder {
         if (s == null) return "";
         return s.replace('[', '［').replace(']', '］').replace('<', '＜').replace('>', '＞')
                 .replace('*', '＊').replace('`', '\'').replace("\r", "").replace('\n', ' ');
+    }
+
+    // ---------- Story 关联 Bug 群通知 ----------
+
+    /**
+     * 每日汇总：按 Story 分组列出未完成的 Bug。最多显示 maxBugs 条，其余汇总为"还有 N 条"。
+     * 同一个人在一张卡片里只 @ 一次，之后显示姓名。
+     */
+    public String bugDigest(String groupName, String date, List<StoryBugs> stories, int maxBugs) {
+        int total = stories.stream().mapToInt(s -> s.bugs().size()).sum();
+        ArrayNode els = mapper.createArrayNode();
+        md(els, "**" + escape(groupName) + "** · " + date + "：关联 Story 下还有 **" + total + "** 个未完成的 Bug");
+        java.util.Set<String> mentioned = new java.util.HashSet<>();
+        int shown = 0;
+        for (StoryBugs s : stories) {
+            if (shown >= maxBugs) break;
+            StringBuilder sb = new StringBuilder("**[").append(escape(s.storyKey())).append("](").append(s.storyUrl()).append(") ")
+                    .append(escape(s.storyTitle())).append("**");
+            for (BugLine b : s.bugs()) {
+                if (shown >= maxBugs) break;
+                sb.append("\n· [").append(escape(b.key())).append("](").append(b.url()).append(") ").append(escape(b.title()))
+                        .append(" —— ").append(escape(b.status())).append("　").append(person(b.openId(), b.personText(), mentioned));
+                shown++;
+            }
+            md(els, sb.toString());
+        }
+        if (total > shown) md(els, "<font color='grey'>还有 " + (total - shown) + " 个未完成的 Bug 未显示，请到 Jira 查看。</font>");
+        els.addObject().put("tag", "hr");
+        md(els, "<font color='grey'>每个工作日 10:00 发送；Bug 的经办人或评论有变化时会另行通知。</font>");
+        return card("orange", "🐞 Story 关联 Bug 日报", els);
+    }
+
+    /** 变更通知：同一次检测里发现的所有变化合并为一张卡片。 */
+    public String bugChanges(String groupName, String at, List<BugChange> changes) {
+        ArrayNode els = mapper.createArrayNode();
+        md(els, "**" + escape(groupName) + "** · " + at + "：以下 Bug 有变化");
+        java.util.Set<String> mentioned = new java.util.HashSet<>();
+        for (BugChange c : changes) {
+            StringBuilder sb = new StringBuilder("**[").append(escape(c.key())).append("](").append(c.url()).append(") ")
+                    .append(escape(c.title())).append("**（Story ").append(escape(c.storyKey())).append("）　").append(person(c.openId(), c.personText(), mentioned));
+            for (String line : c.changes()) sb.append("\n· ").append(escape(line));
+            md(els, sb.toString());
+        }
+        return card("blue", "🔔 Bug 变更通知", els);
+    }
+
+    private static String person(String openId, String text, java.util.Set<String> mentioned) {
+        if (openId != null && !openId.isBlank() && mentioned.add(openId)) return "<at id=" + openId + "></at>";
+        return escape(text == null || text.isBlank() ? "未分配" : text);
     }
 }

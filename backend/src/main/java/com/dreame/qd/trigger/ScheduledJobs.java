@@ -70,6 +70,33 @@ public class ScheduledJobs {
         return true;
     }
 
+    public static final String JOB_BUG_NOTIFY = "bugNotify1000";
+    private com.dreame.qd.service.BugNotifyService bugNotify;
+    private LocalTime atBugNotify;
+
+    /** Story 关联 Bug 群通知（可选）：配置启用后每个工作日定点发送汇总；变更检测挂在同步成功之后。 */
+    public void setBugNotify(com.dreame.qd.service.BugNotifyService s, LocalTime at) { this.bugNotify = s; this.atBugNotify = at; }
+
+    public boolean hasBugNotify() { return bugNotify != null; }
+
+    /** 工作日 10:00：向各通知群发送"Story 关联 Bug"汇总。 */
+    public void runBugNotify1000() {
+        try {
+            if (bugNotify == null) return;
+            LocalDate today = today();
+            if (!isWorkday(today)) { log.info("Bug 群汇总：今天不是法定工作日，跳过"); return; }
+            if (tooEarly("Bug 群汇总", atBugNotify)) return;
+            if (remindDeadline != null && !LocalTime.now(clock).isBefore(remindDeadline)) {
+                log.warn("Bug 群汇总触发过晚（已过 {}），不发送", remindDeadline);
+                return;
+            }
+            var r = bugNotify.sendDaily(today);
+            if (r.success()) state.markRun(today, JOB_BUG_NOTIFY, clock.instant());
+        } catch (Throwable t) {
+            log.error("Bug 群汇总异常：{}", t.toString(), t);
+        }
+    }
+
     /** 评论回填（可选）：配置了副本表才启用。 */
     public void setCommentPush(CommentPushService s) { this.commentPush = s; }
 

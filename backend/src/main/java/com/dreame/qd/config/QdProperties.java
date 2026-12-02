@@ -24,6 +24,9 @@ public class QdProperties {
     private String manualSyncRelayFrom = "";
     public String getManualSyncRelayFrom() { return manualSyncRelayFrom; }
     public void setManualSyncRelayFrom(String v) { this.manualSyncRelayFrom = v == null ? "" : v.trim(); }
+    private BugNotify bugNotify = new BugNotify();
+    public BugNotify getBugNotify() { return bugNotify; }
+    public void setBugNotify(BugNotify v) { this.bugNotify = v; }
     private Jira jira = new Jira();
     private Http http = new Http();
     private Feishu feishu = new Feishu();
@@ -147,6 +150,9 @@ public class QdProperties {
         private String excludeTableId;
         private String mappingTableId;
         private String holidayTableId;
+        private String notifyGroupTableId = "";     // 可选：「经办人通知群」兜底表（Jira 账号 → 群）
+        public String getNotifyGroupTableId() { return notifyGroupTableId; }
+        public void setNotifyGroupTableId(String v) { this.notifyGroupTableId = v == null ? "" : v.trim(); }
         public String getAppToken() { return appToken; }
         public void setAppToken(String v) { this.appToken = v; }
         public String getExcludeTableId() { return excludeTableId; }
@@ -155,6 +161,19 @@ public class QdProperties {
         public void setMappingTableId(String v) { this.mappingTableId = v; }
         public String getHolidayTableId() { return holidayTableId; }
         public void setHolidayTableId(String v) { this.holidayTableId = v; }
+    }
+
+    /** Story 关联 Bug 的群通知（每日汇总 + 变更通知）；默认关闭。 */
+    public static class BugNotify {
+        private boolean enabled = false;
+        private String time = "10:00";
+        private int maxBugsPerCard = 40;
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean v) { this.enabled = v; }
+        public String getTime() { return time; }
+        public void setTime(String v) { this.time = v; }
+        public int getMaxBugsPerCard() { return maxBugsPerCard; }
+        public void setMaxBugsPerCard(int v) { this.maxBugsPerCard = v; }
     }
 
     public static class Storage {
