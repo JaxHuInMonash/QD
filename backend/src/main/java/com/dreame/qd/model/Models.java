@@ -50,13 +50,21 @@ public final class Models {
     public record JiraIssue(String key, String summary, String typeName, String projectKey,
                             JiraUser assignee, JiraUser reporter, String statusName,
                             String statusCategoryKey, String priority, Instant created, Instant updated,
-                            String description, List<JiraComment> comments) {
+                            String description, List<JiraComment> comments, java.time.LocalDate plannedDue) {
+        /** 不含计划完成日期的构造。 */
+        public JiraIssue(String key, String summary, String typeName, String projectKey, JiraUser assignee, JiraUser reporter,
+                         String statusName, String statusCategoryKey, String priority, Instant created, Instant updated,
+                         String description, List<JiraComment> comments) {
+            this(key, summary, typeName, projectKey, assignee, reporter, statusName, statusCategoryKey, priority,
+                    created, updated, description, comments, null);
+        }
+
         /** 不含描述 / 评论的简化构造（测试与不关心这两项的场景）。 */
         public JiraIssue(String key, String summary, String typeName, String projectKey, JiraUser assignee,
                          JiraUser reporter, String statusName, String statusCategoryKey, String priority,
                          Instant created, Instant updated) {
             this(key, summary, typeName, projectKey, assignee, reporter, statusName, statusCategoryKey, priority,
-                    created, updated, "", List.of());
+                    created, updated, "", List.of(), null);
         }
     }
 
@@ -67,18 +75,27 @@ public final class Models {
     public record TaskRow(String recordId, String key, String title, TaskType type, String project,
                           String assigneeOpenId, String assigneeDisplay, String reporter, String status,
                           StatusCategory category, String priority, Instant created, Instant updated,
-                          Instant syncedAt, String description, String comments) {
+                          Instant syncedAt, String description, String comments, java.time.LocalDate plannedDue) {
+        /** 不含计划完成日期的构造。 */
+        public TaskRow(String recordId, String key, String title, TaskType type, String project,
+                       String assigneeOpenId, String assigneeDisplay, String reporter, String status,
+                       StatusCategory category, String priority, Instant created, Instant updated,
+                       Instant syncedAt, String description, String comments) {
+            this(recordId, key, title, type, project, assigneeOpenId, assigneeDisplay, reporter, status, category,
+                    priority, created, updated, syncedAt, description, comments, null);
+        }
+
         /** 不含描述 / 评论的构造（从表格读回现有行时只需要键与记录 ID）。 */
         public TaskRow(String recordId, String key, String title, TaskType type, String project,
                        String assigneeOpenId, String assigneeDisplay, String reporter, String status,
                        StatusCategory category, String priority, Instant created, Instant updated, Instant syncedAt) {
             this(recordId, key, title, type, project, assigneeOpenId, assigneeDisplay, reporter, status, category,
-                    priority, created, updated, syncedAt, null, null);
+                    priority, created, updated, syncedAt, null, null, null);
         }
 
         public TaskRow withRecordId(String id) {
             return new TaskRow(id, key, title, type, project, assigneeOpenId, assigneeDisplay, reporter,
-                    status, category, priority, created, updated, syncedAt, description, comments);
+                    status, category, priority, created, updated, syncedAt, description, comments, plannedDue);
         }
     }
 
@@ -103,7 +120,10 @@ public final class Models {
     public record SyncResult(SyncTrigger trigger, boolean success, String code, int count, int retried,
                              String message, Instant finishedAt) {}
 
-    public record ReminderItem(String key, String url, String title, String status) {}
+    /** dueNote：延期说明（如"已延期 5 天"），没有计划日期时为 null。 */
+    public record ReminderItem(String key, String url, String title, String status, String dueNote) {
+        public ReminderItem(String key, String url, String title, String status) { this(key, url, title, status, null); }
+    }
 
     public record ReminderSection(TaskType type, int total, List<ReminderItem> items) {}
 

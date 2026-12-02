@@ -98,7 +98,7 @@ public class ReminderService {
         for (ReminderTarget target : resolution.targets()) {
             if (!onlyOpenIds.isEmpty() && !onlyOpenIds.contains(target.openId())) continue;
             if (state.isSent(date, target.openId())) { skipped++; continue; }
-            ReminderMessage msg = composer.compose(target, dataAsOf);
+            ReminderMessage msg = composer.compose(target, dataAsOf, date);
             String card = cards.reminder(msg);
             String uuid = UUID.nameUUIDFromBytes((date + "|" + target.openId()).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
             var outcome = retry.run(() -> { messages.sendCard(target.openId(), card, uuid); return Boolean.TRUE; });

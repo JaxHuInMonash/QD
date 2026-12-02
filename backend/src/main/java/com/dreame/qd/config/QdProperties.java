@@ -16,6 +16,14 @@ public class QdProperties {
     private List<String> reminderTestOpenIds = new ArrayList<>();
     public List<String> getReminderTestOpenIds() { return reminderTestOpenIds; }
     public void setReminderTestOpenIds(List<String> v) { this.reminderTestOpenIds = v; }
+    /** 立即同步转发：本实例收到 #QD立即同步 后，向这些文件写入信号，由监听这些文件的其他实例（如另一个部门）同时同步。 */
+    private List<String> manualSyncRelayTo = new ArrayList<>();
+    public List<String> getManualSyncRelayTo() { return manualSyncRelayTo; }
+    public void setManualSyncRelayTo(List<String> v) { this.manualSyncRelayTo = v; }
+    /** 立即同步信号文件：非空时每 5 秒检查一次，文件出现即执行一次手动同步并删除该文件（用于不建立长连接的实例）。 */
+    private String manualSyncRelayFrom = "";
+    public String getManualSyncRelayFrom() { return manualSyncRelayFrom; }
+    public void setManualSyncRelayFrom(String v) { this.manualSyncRelayFrom = v == null ? "" : v.trim(); }
     private Jira jira = new Jira();
     private Http http = new Http();
     private Feishu feishu = new Feishu();
@@ -51,6 +59,7 @@ public class QdProperties {
         private String boardJql;
         private Map<String, List<String>> issueTypes = new LinkedHashMap<>();
         private int pageSize = 100;
+        private String plannedDueField = "customfield_11349";   // Jira「计划完成时间」日期字段；留空则不取
         private int maxRequestsPerMinute = 90;
         /** 环境变量 QD_JIRA_USERNAME / QD_JIRA_PASSWORD，不入库。 */
         private String username;
@@ -61,6 +70,8 @@ public class QdProperties {
         public void setBoardJql(String v) { this.boardJql = v; }
         public Map<String, List<String>> getIssueTypes() { return issueTypes; }
         public void setIssueTypes(Map<String, List<String>> v) { this.issueTypes = v; }
+        public String getPlannedDueField() { return plannedDueField; }
+        public void setPlannedDueField(String v) { this.plannedDueField = v == null ? "" : v.trim(); }
         public int getPageSize() { return pageSize; }
         public void setPageSize(int v) { this.pageSize = v; }
         public int getMaxRequestsPerMinute() { return maxRequestsPerMinute; }
@@ -88,6 +99,10 @@ public class QdProperties {
         /** 环境变量 QD_FEISHU_APP_SECRET，不入库。 */
         private String appSecret;
         private String baseUrl = "https://open.feishu.cn";
+        /** 是否建立事件长连接（响应 #QD立即同步）。同一飞书应用有多个实例时，仅一个实例保持 true（事件只会投递给其中一个连接）。 */
+        private boolean longConnection = true;
+        public boolean isLongConnection() { return longConnection; }
+        public void setLongConnection(boolean v) { this.longConnection = v; }
         private Main main = new Main();
         private Admin admin = new Admin();
         private List<String> opsOpenIds = new ArrayList<>();

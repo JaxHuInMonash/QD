@@ -34,15 +34,17 @@ public class BitableTaskTableGateway implements TaskTableGateway {
     static final String F_SYNCED = "最后同步时间";
     static final String F_DESCRIPTION = "描述";
     static final String F_COMMENTS = "评论";
+    static final String F_PLANNED_DUE = "计划完成时间";
     /** 读取现有行时只需要这些字段；描述 / 评论每次同步整体覆盖写入，读回来没有意义且体积大。 */
     static final List<String> ALL_FIELDS = List.of(F_KEY, F_TITLE, F_TYPE, F_PROJECT, F_ASSIGNEE, F_ASSIGNEE_DISPLAY,
-            F_REPORTER, F_STATUS, F_CATEGORY, F_PRIORITY, F_CREATED, F_UPDATED, F_SYNCED);
+            F_REPORTER, F_STATUS, F_CATEGORY, F_PRIORITY, F_CREATED, F_UPDATED, F_SYNCED, F_PLANNED_DUE);
 
     private final BitableClient client;
     private final QdProperties.Main cfg;
     private final TaskMapper taskMapper;
 
     private final String tableId;
+    private final java.time.ZoneId zone;
 
     public BitableTaskTableGateway(BitableClient client, QdProperties props, TaskMapper taskMapper) {
         this(client, props, taskMapper, props.getFeishu().getMain().getTaskTableId());
@@ -53,6 +55,7 @@ public class BitableTaskTableGateway implements TaskTableGateway {
         this.client = client;
         this.cfg = props.getFeishu().getMain();
         this.taskMapper = taskMapper;
+        this.zone = java.time.ZoneId.of(props.getTimezone());
         this.tableId = tableId;
     }
 
@@ -72,7 +75,7 @@ public class BitableTaskTableGateway implements TaskTableGateway {
                     BitableClient.firstPersonId(f.get(F_ASSIGNEE)), BitableClient.text(f.get(F_ASSIGNEE_DISPLAY)),
                     BitableClient.text(f.get(F_REPORTER)), BitableClient.text(f.get(F_STATUS)),
                     StatusCategory.fromLabel(BitableClient.text(f.get(F_CATEGORY))), BitableClient.text(f.get(F_PRIORITY)),
-                    instant(f.get(F_CREATED)), instant(f.get(F_UPDATED)), instant(f.get(F_SYNCED))));
+                    instant(f.get(F_CREATED)), instant(f.get(F_UPDATED)), instant(f.get(F_SYNCED)), null, null, plannedDue(f.get(F_PLANNED_DUE))));
         }
         return out;
     }
@@ -113,12 +116,18 @@ public class BitableTaskTableGateway implements TaskTableGateway {
         if (r.created() != null) f.put(F_CREATED, r.created().toEpochMilli());
         if (r.updated() != null) f.put(F_UPDATED, r.updated().toEpochMilli());
         if (r.syncedAt() != null) f.put(F_SYNCED, r.syncedAt().toEpochMilli());
+        if (r.plannedDue() != null) f.put(F_PLANNED_DUE, r.plannedDue().atStartOfDay(zone).toInstant().toEpochMilli());
         f.put(F_DESCRIPTION, nz(r.description()));
         f.put(F_COMMENTS, nz(r.comments()));
         return f;
     }
 
     private static String nz(String s) { return s == null ? "" : s; }
+
+    private java.time.LocalDate plannedDue(JsonNode v) {
+        Long ms = BitableClient.millis(v);
+        return ms == null ? null : Instant.ofEpochMilli(ms).atZone(zone).toLocalDate();
+    }
 
     private static Instant instant(JsonNode v) {
         Long ms = BitableClient.millis(v);

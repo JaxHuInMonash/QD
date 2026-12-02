@@ -158,7 +158,11 @@ public class AppConfig {
         return runner;
     }
 
-    @Bean ManualSyncHandler manualSyncHandler(SyncService sync, ObjectMapper mapper) { return new ManualSyncHandler(sync, mapper); }
+    @Bean ManualSyncHandler manualSyncHandler(SyncService sync, ObjectMapper mapper) {
+        ManualSyncHandler h = new ManualSyncHandler(sync, mapper);
+        h.setRelayTo(props.getManualSyncRelayTo().stream().map(s -> java.nio.file.Path.of(s)).toList());
+        return h;
+    }
 
     @Bean(destroyMethod = "stop") LongConnectionListener longConnectionListener(ManualSyncHandler handler) {
         return new LongConnectionListener(props.getFeishu().getAppId(), props.getFeishu().getAppSecret(), handler);
@@ -172,9 +176,9 @@ public class AppConfig {
     }
 
     /** 启动顺序：建立长连接 → 注册定时点（北京时间）→ 后台补执行当天错过的定时点。 */
-    @Bean ApplicationRunner starter(LongConnectionListener listener, ThreadPoolTaskScheduler scheduler, ScheduledJobs jobs, CatchUpRunner catchUp) {
+    @Bean ApplicationRunner starter(LongConnectionListener listener, ManualSyncHandler manualHandler, ThreadPoolTaskScheduler scheduler, ScheduledJobs jobs, CatchUpRunner catchUp) {
         return (ApplicationArguments args) -> {
-            listener.start();
+            if (props.getFeishu().isLongConnection()) listener.start(); else log.info("长连接已关闭（qd.feishu.long-connection=false），本实例不响应 #QD立即同步");
             var s = props.getSchedule();
             scheduler.schedule(jobs::runSync0900, cron(s.getSyncTimes().get(0), "*"));
             scheduler.schedule(jobs::runSync1650, cron(s.getSyncTimes().get(1), "*"));
@@ -188,6 +192,11 @@ public class AppConfig {
                     scheduler.schedule(jobs::runRemindRetry, at);
                     log.info("已安排一次性补发提醒：{}（只发送当天未送达的人）", s.getRemindRetryAt());
                 } else log.info("一次性补发提醒时间 {} 已过，不再安排", s.getRemindRetryAt());
+            }
+            if (!props.getManualSyncRelayFrom().isBlank()) {
+                java.nio.file.Path signal = java.nio.file.Path.of(props.getManualSyncRelayFrom());
+                scheduler.scheduleWithFixedDelay(() -> manualHandler.pollRelay(signal), java.time.Duration.ofSeconds(5));
+                log.info("已开启立即同步转发监听：{}", signal);
             }
             scheduler.execute(catchUp::runOnStartup);
             // 休眠 / 断网 / 定时器延迟后恢复：每 5 分钟检查一次是否有错过的定时点（首次检查在 5 分钟后）

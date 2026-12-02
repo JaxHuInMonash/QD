@@ -30,6 +30,7 @@ public class HttpJiraClient implements JiraClient {
     private static final Logger log = LoggerFactory.getLogger(HttpJiraClient.class);
     private static final DateTimeFormatter JIRA_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
     private static final String FIELDS = "summary,issuetype,project,assignee,reporter,status,priority,created,updated,description,comment";
+    private String fields() { return FIELDS + (cfg.getPlannedDueField().isBlank() ? "" : "," + cfg.getPlannedDueField()); }
 
     private final QdProperties.Jira cfg;
     private final HttpClient http;
@@ -55,7 +56,7 @@ public class HttpJiraClient implements JiraClient {
         int total = Integer.MAX_VALUE;
         int skipped = 0;
         while (start < total) {
-            String url = base() + "/rest/api/2/search?jql=" + enc(cfg.getBoardJql()) + "&fields=" + FIELDS
+            String url = base() + "/rest/api/2/search?jql=" + enc(cfg.getBoardJql()) + "&fields=" + fields()
                     + "&expand=renderedFields&startAt=" + start + "&maxResults=" + cfg.getPageSize();
             JsonNode root = get(url);
             JsonNode issues = root.get("issues");
@@ -105,9 +106,21 @@ public class HttpJiraClient implements JiraClient {
             return new JiraIssue(key, text(f, "summary") == null ? "" : text(f, "summary"), type,
                     text(f.path("project"), "key"), user(f.path("assignee")), user(f.path("reporter")), status, cat,
                     text(f.path("priority"), "name"), parseTime(created), parseTime(updated),
-                    description(n), comments(n));
+                    description(n), comments(n), plannedDue(f));
         } catch (RuntimeException e) {
             log.warn("{}：Issue {} 解析失败：{}", ErrorCode.DATA_MISSING.code(), text(n, "key"), e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** 计划完成日期（Jira 日期字段，格式 yyyy-MM-dd）；没有或解析失败返回 null，不影响该 Issue 入表。 */
+    private java.time.LocalDate plannedDue(JsonNode f) {
+        try {
+            String id = cfg.getPlannedDueField();
+            if (id.isBlank()) return null;
+            String v = text(f, id);
+            return v == null || v.length() < 10 ? null : java.time.LocalDate.parse(v.substring(0, 10));
+        } catch (RuntimeException e) {
             return null;
         }
     }

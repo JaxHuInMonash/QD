@@ -133,4 +133,31 @@ class RuleTests {
         assertThat(m.viewAllUrl()).isEqualTo("https://view");
         assertThat(m.viewMineUrl()).isEqualTo("https://mine");
     }
+
+    @Test
+    void composerSortsByDelayAndAnnotatesDueNote() {
+        java.time.LocalDate today = java.time.LocalDate.parse("2026-12-01");
+        List<TaskRow> tasks = new java.util.ArrayList<>();
+        tasks.add(due(row("S-1", TaskType.STORY, "ou_a", "甲", "2026-10-01T00:00:00Z"), "2026-12-05"));  // 4 天后
+        tasks.add(due(row("S-2", TaskType.STORY, "ou_a", "甲", "2026-10-02T00:00:00Z"), "2026-11-20"));  // 延期 11 天
+        tasks.add(row("S-3", TaskType.STORY, "ou_a", "甲", "2026-09-01T00:00:00Z"));                      // 无日期，创建最早，仍排在有日期的后面
+        tasks.add(due(row("S-4", TaskType.STORY, "ou_a", "甲", "2026-10-04T00:00:00Z"), "2026-12-01"));  // 今天到期
+        tasks.add(due(row("S-5", TaskType.STORY, "ou_a", "甲", "2026-10-05T00:00:00Z"), "2026-11-30"));  // 延期 1 天
+        tasks.add(row("B-2", TaskType.BUG, "ou_a", "甲", "2026-10-02T00:00:00Z"));
+        tasks.add(row("B-1", TaskType.BUG, "ou_a", "甲", "2026-10-01T00:00:00Z"));
+        ReminderMessage m = new ReminderComposer(MAPPER, "m", "a").compose(new ReminderTarget("ou_a", "甲", tasks), Instant.parse("2026-11-26T08:50:00Z"), today);
+        var story = m.sections().get(0);
+        assertThat(story.total()).isEqualTo(5);
+        assertThat(story.items()).extracting(i -> i.key()).containsExactly("S-2", "S-5", "S-4");
+        assertThat(story.items()).extracting(i -> i.dueNote()).containsExactly("已延期 11 天", "已延期 1 天", "今天到期");
+        var bug = m.sections().get(2);
+        assertThat(bug.items()).extracting(i -> i.key()).containsExactly("B-1", "B-2");                    // Bug 无日期：按创建时间，不标注
+        assertThat(bug.items()).extracting(i -> i.dueNote()).containsOnlyNulls();
+        assertThat(ReminderComposer.dueNote(java.time.LocalDate.parse("2026-12-05"), today)).isEqualTo("计划 4 天内完成");
+    }
+
+    private static TaskRow due(TaskRow r, String date) {
+        return new TaskRow(r.recordId(), r.key(), r.title(), r.type(), r.project(), r.assigneeOpenId(), r.assigneeDisplay(), r.reporter(),
+                r.status(), r.category(), r.priority(), r.created(), r.updated(), r.syncedAt(), null, null, java.time.LocalDate.parse(date));
+    }
 }

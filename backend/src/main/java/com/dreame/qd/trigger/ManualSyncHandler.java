@@ -3,7 +3,13 @@ package com.dreame.qd.trigger;
 import com.dreame.qd.model.Models.SyncTrigger;
 import com.dreame.qd.service.SyncService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,6 +28,10 @@ public class ManualSyncHandler {
     private final ObjectMapper mapper;
     private final ExecutorService executor;
     private final Set<String> seen = new LinkedHashSet<>();
+    private final List<Path> relayTo = new ArrayList<>();
+
+    /** 收到立即同步请求时，向这些信号文件写入时间戳，通知其他实例同步。 */
+    public void setRelayTo(List<Path> files) { relayTo.clear(); relayTo.addAll(files); }
 
     public ManualSyncHandler(SyncService syncService, ObjectMapper mapper) {
         this(syncService, mapper, Executors.newSingleThreadExecutor(r -> {
@@ -46,6 +56,7 @@ public class ManualSyncHandler {
             if (seen.size() > DEDUP_SIZE) seen.remove(seen.iterator().next());
         }
         log.info("收到立即同步请求（messageType={}, senderType={}, chat={}）", messageType, senderType, chatId);
+        relay();
         if (syncService.isRunning()) {
             log.info("已有同步正在进行，本次立即同步请求忽略");
             return false;
@@ -58,5 +69,39 @@ public class ManualSyncHandler {
             }
         });
         return true;
+    }
+
+    private void relay() {
+        for (Path p : relayTo) {
+            try {
+                if (p.getParent() != null) Files.createDirectories(p.getParent());
+                Files.writeString(p, Instant.now().toString());
+                log.info("已通知其他实例立即同步：{}", p);
+            } catch (IOException e) {
+                log.warn("通知其他实例立即同步失败（{}）：{}", p, e.toString());
+            }
+        }
+    }
+
+    /** 检查信号文件：存在则删除并执行一次手动同步（同步进行中则忽略）。由定时器每 5 秒调用。 */
+    public void pollRelay(Path signal) {
+        try {
+            if (!Files.deleteIfExists(signal)) return;
+        } catch (IOException e) {
+            log.warn("读取立即同步信号失败（{}）：{}", signal, e.toString());
+            return;
+        }
+        log.info("收到其他实例转发的立即同步请求");
+        if (syncService.isRunning()) {
+            log.info("已有同步正在进行，本次立即同步请求忽略");
+            return;
+        }
+        executor.submit(() -> {
+            try {
+                syncService.sync(SyncTrigger.MANUAL);
+            } catch (Throwable t) {
+                log.error("立即同步异常：{}", t.toString(), t);
+            }
+        });
     }
 }

@@ -51,7 +51,7 @@ public final class TaskMapper {
         String reporterText = reporter == null ? "" : reporter.displayText();
         return Optional.of(new TaskRow(null, i.key(), i.summary(), type, i.projectKey(), assigneeOpenId,
                 assigneeDisplay, reporterText, i.statusName(), cat, i.priority(), i.created(), i.updated(), syncedAt,
-                limitDescription(i.description()), formatComments(i.comments())));
+                limitDescription(i.description()), formatComments(i.comments()), i.plannedDue()));
     }
 
     /** 描述（纯文本）；超过上限时截断并标注。 */

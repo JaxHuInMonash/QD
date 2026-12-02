@@ -276,6 +276,34 @@ class ServiceTests {
         assertThat(jira.calls).isEqualTo(1);
     }
 
+    @Test
+    void manualSyncIsRelayedThroughSignalFileAndConsumedByWatcher(@TempDir Path dir) {
+        var direct = new java.util.concurrent.AbstractExecutorService() {
+            public void shutdown() {}
+            public List<Runnable> shutdownNow() { return List.of(); }
+            public boolean isShutdown() { return false; }
+            public boolean isTerminated() { return false; }
+            public boolean awaitTermination(long t, TimeUnit u) { return true; }
+            public void execute(Runnable r) { r.run(); }
+        };
+        jira.issues = List.of();
+        Path signal = dir.resolve("sub/manual-sync.signal");
+        ManualSyncHandler sender = new ManualSyncHandler(sync, mapper, direct);
+        sender.setRelayTo(List.of(signal));
+        sender.onMessage("m1", "text", "{\"text\":\"你好\"}", "c", "user");
+        assertThat(signal).doesNotExist();                                           // 非关键字不转发
+        sender.onMessage("m2", "text", "{\"text\":\"#QD立即同步\"}", "c", "user");
+        assertThat(signal).exists();
+
+        int before = jira.calls;
+        ManualSyncHandler receiver = new ManualSyncHandler(sync, mapper, direct);
+        receiver.pollRelay(signal);
+        assertThat(signal).doesNotExist();                                           // 信号被消费
+        assertThat(jira.calls).isEqualTo(before + 1);
+        receiver.pollRelay(signal);                                                  // 没有信号：不再同步
+        assertThat(jira.calls).isEqualTo(before + 1);
+    }
+
     // ---------- ReminderService（INT-11） ----------
     @Test
     void remindersSentOncePerPersonPerDay(@TempDir Path dir) {

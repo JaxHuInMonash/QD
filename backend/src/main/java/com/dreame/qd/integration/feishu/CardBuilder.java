@@ -39,6 +39,7 @@ public class CardBuilder {
             for (ReminderItem it : s.items()) {
                 sb.append("\n[").append(escape(it.key())).append("](").append(it.url()).append(") ")
                         .append(escape(it.title())).append(" —— ").append(escape(it.status()));
+                if (it.dueNote() != null) sb.append("（").append(escape(it.dueNote())).append("）");
             }
             md(els, sb.toString());
         }
