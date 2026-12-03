@@ -35,6 +35,7 @@ import com.dreame.qd.trigger.ScheduledJobs;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import org.slf4j.Logger;
@@ -115,9 +116,13 @@ public class AppConfig {
         return new CommentLedger(Path.of(props.getStorage().getStateFile()).resolveSibling("posted-comments.json"), mapper);
     }
 
+    @Bean com.dreame.qd.integration.local.CommentAuthorStore commentAuthorStore(ObjectMapper mapper) {
+        return new com.dreame.qd.integration.local.CommentAuthorStore(Path.of(props.getStorage().getStateFile()).resolveSibling("comment-authors.json"), mapper);
+    }
+
     @Bean CommentPushService commentPushService(CommentInbox inbox, JiraClient jira, CommentLedger ledger, RetryExecutor retry,
-                                                AlertService alerts, Clock clock) {
-        return new CommentPushService(inbox, jira, ledger, retry, alerts, clock);
+                                                AlertService alerts, Clock clock, com.dreame.qd.integration.local.CommentAuthorStore authors) {
+        return new CommentPushService(inbox, jira, ledger, retry, alerts, clock, authors);
     }
 
     @Bean ChatGateway chatGateway(FeishuHttp http) { return new FeishuChatGateway(http); }
@@ -135,13 +140,18 @@ public class AppConfig {
 
     @Bean SyncService syncService(JiraClient jira, ContactGateway contacts, AdminConfigRepository admin, TaskTableGateway table,
                                   BitableClient bitable, CommentInbox inbox, TaskMapper tm, RetryExecutor retry, AlertService alerts, Clock clock,
-                                  BugNotifyService bugNotify) {
+                                  BugNotifyService bugNotify, CommentPushService commentPush) {
         SyncService svc = new SyncService(jira, contacts, admin, table, tm, retry, alerts, clock);
         if (props.getBugNotify().isEnabled()) {
             svc.setAfterSync(bugNotify::detectChanges);
             log.info("Story 关联 Bug 群通知已启用：每个工作日 {} 发送汇总，同步成功后检测变更", props.getBugNotify().getTime());
         }
-        svc.setMirrorGuard(() -> inbox.listPending().stream().map(CommentInbox.Pending::key).collect(java.util.stream.Collectors.toSet()));
+        // 同步写表会把每行的「修改人」改成机器人：写表之前先记下待回填评论的真人修改人
+        svc.setMirrorGuard(() -> {
+            var pending = inbox.listPending();
+            commentPush.rememberAuthors(pending);
+            return pending.stream().map(CommentInbox.Pending::key).collect(java.util.stream.Collectors.toSet());
+        });
         String mine = props.getFeishu().getMain().getMineTableId();
         if (mine != null && !mine.isBlank()) {
             svc.setMirrors(java.util.List.of(new BitableTaskTableGateway(bitable, props, tm, mine)));
@@ -182,8 +192,10 @@ public class AppConfig {
         return runner;
     }
 
-    @Bean ManualSyncHandler manualSyncHandler(SyncService sync, ObjectMapper mapper) {
+    @Bean ManualSyncHandler manualSyncHandler(SyncService sync, ObjectMapper mapper, CommentPushService commentPush, ChatGateway chats) {
         ManualSyncHandler h = new ManualSyncHandler(sync, mapper);
+        h.setCommentPush(commentPush, () -> LocalDate.now(zone));
+        h.setReplier(chats, props.getInstanceName());
         h.setRelayTo(props.getManualSyncRelayTo().stream().map(s -> java.nio.file.Path.of(s)).toList());
         return h;
     }

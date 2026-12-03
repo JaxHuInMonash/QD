@@ -11,6 +11,7 @@ import java.util.List;
  */
 public final class SyncRequestParser {
     public static final String KEYWORD = "#QD立即同步";
+    public static final String KEYWORD_PUSH = "#QD立即回填";
 
     private SyncRequestParser() {}
 
@@ -36,5 +37,9 @@ public final class SyncRequestParser {
 
     public static boolean isSyncRequest(String text) {
         return text != null && text.stripLeading().startsWith(KEYWORD);
+    }
+
+    public static boolean isPushRequest(String text) {
+        return text != null && text.stripLeading().startsWith(KEYWORD_PUSH);
     }
 }

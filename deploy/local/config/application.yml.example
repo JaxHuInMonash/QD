@@ -24,5 +24,6 @@ qd:
 #     time: "10:00"
 #     max-bugs-per-card: 40
 # 多实例（同一飞书应用，如另有【急速搬运】实例）：只让一个实例建立长连接（响应 #QD立即同步），并通过信号文件通知其他实例：
+#   （可选）instance-name: 魔法原子   群内按钮回执的前缀
 #   本实例：  manual-sync-relay-to: ["D:/QD/deploy/local-move/data/manual-sync.signal"]
 #   其他实例：manual-sync-relay-from: "D:/QD/deploy/local-move/data/manual-sync.signal"   并设置  feishu.long-connection: false

@@ -21,6 +21,10 @@ public class QdProperties {
     public List<String> getManualSyncRelayTo() { return manualSyncRelayTo; }
     public void setManualSyncRelayTo(List<String> v) { this.manualSyncRelayTo = v; }
     /** 立即同步信号文件：非空时每 5 秒检查一次，文件出现即执行一次手动同步并删除该文件（用于不建立长连接的实例）。 */
+    /** 实例名称，用于按钮触发后的群内回执前缀（如 魔法原子 / 搬运）。 */
+    private String instanceName = "QD助手";
+    public String getInstanceName() { return instanceName; }
+    public void setInstanceName(String v) { this.instanceName = v == null || v.isBlank() ? "QD助手" : v.trim(); }
     private String manualSyncRelayFrom = "";
     public String getManualSyncRelayFrom() { return manualSyncRelayFrom; }
     public void setManualSyncRelayFrom(String v) { this.manualSyncRelayFrom = v == null ? "" : v.trim(); }
@@ -102,6 +106,10 @@ public class QdProperties {
         /** 环境变量 QD_FEISHU_APP_SECRET，不入库。 */
         private String appSecret;
         private String baseUrl = "https://open.feishu.cn";
+        /** 机器人在多维表格「修改人」里显示的名字：同步写表后行的修改人会变成它，这样的"修改人"不能当作写评论的人。 */
+        private List<String> botNames = new ArrayList<>(List.of("QD助手"));
+        public List<String> getBotNames() { return botNames; }
+        public void setBotNames(List<String> v) { this.botNames = v; }
         /** 是否建立事件长连接（响应 #QD立即同步）。同一飞书应用有多个实例时，仅一个实例保持 true（事件只会投递给其中一个连接）。 */
         private boolean longConnection = true;
         public boolean isLongConnection() { return longConnection; }

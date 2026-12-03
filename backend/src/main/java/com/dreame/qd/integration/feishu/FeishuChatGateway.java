@@ -58,10 +58,21 @@ public class FeishuChatGateway implements ChatGateway {
     }
 
     @Override
-    public void sendCard(String chatId, String cardJson, String uuid) {
+    public void sendText(String chatId, String text, String uuid) {
+        try {
+            sendCard0(chatId, "text", new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of("text", text)), uuid);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new QdException(ErrorCode.FEISHU_SEND, false, "回执内容无法序列化", e);
+        }
+    }
+
+    @Override
+    public void sendCard(String chatId, String cardJson, String uuid) { sendCard0(chatId, "interactive", cardJson, uuid); }
+
+    private void sendCard0(String chatId, String msgType, String cardJson, String uuid) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("receive_id", chatId);
-        body.put("msg_type", "interactive");
+        body.put("msg_type", msgType);
         body.put("content", cardJson);
         if (uuid != null) body.put("uuid", uuid);
         try {

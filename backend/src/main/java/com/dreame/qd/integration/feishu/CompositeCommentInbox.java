@@ -16,7 +16,7 @@ public class CompositeCommentInbox implements CommentInbox {
     public List<Pending> listPending() {
         List<Pending> out = new ArrayList<>();
         for (int i = 0; i < parts.size(); i++) {
-            for (Pending p : parts.get(i).listPending()) out.add(new Pending(i + ":" + p.recordId(), p.key(), p.author(), p.text()));
+            for (Pending p : parts.get(i).listPending()) out.add(new Pending(i + ":" + p.recordId(), p.key(), p.author(), p.text(), p.modifierName()));
         }
         return out;
     }

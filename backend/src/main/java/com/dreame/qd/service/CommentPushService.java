@@ -29,15 +29,40 @@ public class CommentPushService {
     private final RetryExecutor retry;
     private final AlertService alerts;
     private final Clock clock;
+    private final com.dreame.qd.integration.local.CommentAuthorStore authors;
 
     public CommentPushService(CommentInbox inbox, JiraClient jira, CommentLedger ledger, RetryExecutor retry,
                               AlertService alerts, Clock clock) {
+        this(inbox, jira, ledger, retry, alerts, clock, null);
+    }
+
+    public CommentPushService(CommentInbox inbox, JiraClient jira, CommentLedger ledger, RetryExecutor retry,
+                              AlertService alerts, Clock clock, com.dreame.qd.integration.local.CommentAuthorStore authors) {
         this.inbox = inbox;
         this.jira = jira;
         this.ledger = ledger;
         this.retry = retry;
         this.alerts = alerts;
         this.clock = clock;
+        this.authors = authors;
+    }
+
+    /**
+     * 记下每条待回填评论当前的真人修改人。必须在同步写表之前调用（同步会把修改人改成机器人）。
+     * 修改人为空（没有该字段或已被机器人覆盖）的不记录，已记录的保持不变。
+     */
+    public void rememberAuthors(List<Pending> pending) {
+        if (authors == null) return;
+        for (Pending p : pending) {
+            if (p.modifierName() != null) authors.remember(CommentLedger.keyOf(p.key(), p.text()), p.modifierName(), clock.instant());
+        }
+    }
+
+    /** 署名：当前真人修改人 > 同步前记下的修改人 > 任务经办人。 */
+    private String authorOf(Pending p, String entry) {
+        if (p.modifierName() != null) return p.modifierName();
+        if (authors != null) return authors.find(entry, clock.instant()).orElse(p.author());
+        return p.author();
     }
 
     public Result push(LocalDate date) {
@@ -48,16 +73,17 @@ public class CommentPushService {
             alerts.custom("评论回填失败", "评论回填因无法读取表格而未执行。\n原因：" + e.summary() + "\n待回填的内容仍保留在表格里，下一个工作日 9:30 会再次尝试。");
             return new Result(false, e.errorCode().code(), e.getMessage(), clock.instant(), 0, 0);
         }
+        rememberAuthors(listed.value());
         int posted = 0;
         List<String> problems = new ArrayList<>();
         for (Pending p : listed.value()) {
             String entry = CommentLedger.keyOf(p.key(), p.text());
             if (!ledger.isPosted(entry, clock.instant())) {
-                String body = "【来自飞书 · " + p.author() + " · " + date + "】\n" + p.text();
+                String body = "【来自飞书 · " + authorOf(p, entry) + " · " + date + "】\n" + p.text();
                 var r = retry.run(() -> { jira.addComment(p.key(), body); return Boolean.TRUE; });
                 if (!r.success()) {
                     log.warn("评论回填失败 {}：{}", p.key(), r.failure().summary());
-                    problems.add(p.key() + "（" + p.author() + "）：" + r.failure().getMessage() + "，内容保留在表格中");
+                    problems.add(p.key() + "（" + authorOf(p, entry) + "）：" + r.failure().getMessage() + "，内容保留在表格中");
                     continue;
                 }
                 ledger.markPosted(entry, clock.instant());
@@ -66,7 +92,7 @@ public class CommentPushService {
             var cleared = retry.run(() -> { inbox.clear(p.recordId()); return Boolean.TRUE; });
             if (!cleared.success()) {
                 log.warn("评论已写入 Jira 但清空表格字段失败 {}：{}", p.key(), cleared.failure().summary());
-                problems.add(p.key() + "（" + p.author() + "）：评论已写入 Jira，但清空「每日新增评论」失败，请手动清空（不会重复写入）");
+                problems.add(p.key() + "（" + authorOf(p, entry) + "）：评论已写入 Jira，但清空「每日新增评论」失败，请手动清空（不会重复写入）");
             }
         }
         if (!problems.isEmpty()) {

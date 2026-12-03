@@ -15,4 +15,7 @@ public interface ChatGateway {
      * @throws com.dreame.qd.model.QdException QD-FEISHU-005 发送失败（retryable 标记是否值得重试）
      */
     void sendCard(String chatId, String cardJson, String uuid);
+
+    /** 向群发送一段文本（用于按钮触发后的结果回执）；默认不发送。 */
+    default void sendText(String chatId, String text, String uuid) {}
 }
