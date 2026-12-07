@@ -65,7 +65,8 @@ public class CommentPushService {
         return p.author();
     }
 
-    public Result push(LocalDate date) {
+    /** synchronized：定时点与补执行（或按钮）可能同时触发，不加锁会各自读到同一批待回填内容而重复写入 Jira。 */
+    public synchronized Result push(LocalDate date) {
         var listed = retry.run(inbox::listPending);
         if (!listed.success()) {
             QdException e = listed.failure();

@@ -59,13 +59,13 @@ public class CatchUpRunner {
     /** 周期检查时，定时点过后多久才算"错过"，避免与正常定时任务同时执行。 */
     static final Duration PERIODIC_GRACE = Duration.ofMinutes(3);
 
-    /** 周期检查中已尝试补过的定时点（日期|任务），每个定时点每天只补一次，避免失败时反复重试与反复通知。 */
+    /** 周期检查中已尝试补过的定时点（日期|任务）：首次尝试之后，失败的定时点在截止时间前每 5 分钟重试。 */
     private final Set<String> attempted = ConcurrentHashMap.newKeySet();
 
     /** 启动补执行：当天已过的定时点立即补。 */
     public void runOnStartup() { run(Duration.ZERO, false); }
 
-    /** 周期检查（休眠 / 断网 / 定时器延迟后恢复）：定时点已过 3 分钟仍无成功记录则补，每个定时点每天只补一次。 */
+    /** 周期检查（休眠 / 断网 / 定时器延迟后恢复）：定时点已过 3 分钟仍无成功记录则补；失败则截止时间前每 5 分钟重试。 */
     public void runPeriodic() { run(PERIODIC_GRACE, true); }
 
     private void run(Duration grace, boolean oncePerPoint) {
@@ -113,8 +113,13 @@ public class CatchUpRunner {
         return !now.isBefore(point.plus(grace));
     }
 
-    /** 周期检查时登记"已尝试"；已登记过返回 false。启动补执行不受限制。 */
+    /**
+     * 周期检查时：每个定时点当天第一次尝试总是允许；之后只要仍无成功记录，截止时间（默认 20:00）前每次周期检查（5 分钟）继续重试。
+     * 启动补执行不受限制。失败通知由 SyncService 限制为每天一次（CATCH_UP 失败不重复通知）。
+     */
     private boolean claim(boolean oncePerPoint, LocalDate day, String job) {
-        return !oncePerPoint || attempted.add(day + "|" + job);
+        if (!oncePerPoint) return true;
+        boolean first = attempted.add(day + "|" + job);
+        return first || LocalTime.now(clock).isBefore(deadline);
     }
 }

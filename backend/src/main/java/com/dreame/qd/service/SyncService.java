@@ -75,6 +75,16 @@ public class SyncService {
         }
     }
 
+    private volatile java.time.LocalDate alertedDay;
+
+    /** 失败通知：补执行（每 5 分钟重试）的失败当天已通知过就不再重复；同步成功后重置。 */
+    private void notifyFailure(SyncTrigger trigger, SyncResult failed) {
+        java.time.LocalDate day = java.time.LocalDate.now(clock);
+        if (trigger == SyncTrigger.CATCH_UP && day.equals(alertedDay)) return;
+        alertedDay = day;
+        alerts.syncFailed(failed, lastSuccessAt);
+    }
+
     public boolean isRunning() { return lock.isLocked(); }
 
     public SyncResult sync(SyncTrigger trigger) {
@@ -89,6 +99,7 @@ public class SyncService {
             long ms = (System.nanoTime() - t0) / 1_000_000;
             if (outcome.success()) {
                 lastSuccessAt = startedAt;
+                alertedDay = null;
                 runAfterSync();
                 String msg = trigger.label() + "完成：" + outcome.value() + " 条未完成任务"
                         + (outcome.retried() > 0 ? "（首次失败，重试成功）" : "");
@@ -98,12 +109,12 @@ public class SyncService {
             QdException e = outcome.failure();
             log.error("{}失败 {}，耗时 {} ms", trigger.label(), e.summary(), ms);
             SyncResult failed = new SyncResult(trigger, false, e.errorCode().code(), 0, outcome.retried(), e.getMessage(), clock.instant());
-            alerts.syncFailed(failed, lastSuccessAt);
+            notifyFailure(trigger, failed);
             return failed;
         } catch (RuntimeException e) {
             log.error("{}发生未预期错误：{}", trigger.label(), e.toString(), e);
             SyncResult failed = new SyncResult(trigger, false, ErrorCode.SYS.code(), 0, 0, "未预期错误：" + e.getClass().getSimpleName(), clock.instant());
-            alerts.syncFailed(failed, lastSuccessAt);
+            notifyFailure(trigger, failed);
             return failed;
         } finally {
             lock.unlock();

@@ -499,15 +499,30 @@ class ServiceTests {
     }
 
     @Test
-    void periodicCatchUpTriesEachPointOnlyOnceEvenIfItFails(@TempDir Path dir) {
+    void periodicCatchUpRetriesFailedPointBeforeDeadlineAndNotifiesOnce(@TempDir Path dir) {
         DailyStateStore state = new DailyStateStore(dir.resolve("s.json"), mapper);
+        jira.failures.add(new QdException(ErrorCode.JIRA_AUTH, false, "401"));
         jira.failures.add(new QdException(ErrorCode.JIRA_AUTH, false, "401"));
         CatchUpRunner runner = catchUp(state, Clock.fixed(Instant.parse("2026-11-26T02:00:00Z"), ZONE));   // 10:00
         runner.runPeriodic();                                                                     // 失败
-        runner.runPeriodic();                                                                     // 不再反复重试、不反复通知
+        runner.runPeriodic();                                                                     // 5 分钟后重试，仍失败：不重复通知
+        assertThat(jira.calls).isEqualTo(2);
+        assertThat(messages.to("ou_ops")).hasSize(1);
+        runner.runPeriodic();                                                                     // 恢复后成功
+        assertThat(jira.calls).isEqualTo(3);
+        runner.runPeriodic();                                                                     // 已有成功记录，不再同步
+        assertThat(jira.calls).isEqualTo(3);
+    }
+
+    @Test
+    void periodicCatchUpStopsRetryingAfterDeadline(@TempDir Path dir) {
+        DailyStateStore state = new DailyStateStore(dir.resolve("s.json"), mapper);
+        jira.failures.add(new QdException(ErrorCode.JIRA_AUTH, false, "401"));
+        CatchUpRunner runner = catchUp(state, Clock.fixed(Instant.parse("2026-11-26T12:30:00Z"), ZONE));   // 20:30，已过截止
+        runner.runPeriodic();                                                                     // 首次尝试
+        runner.runPeriodic();                                                                     // 过截止不再重试
         assertThat(jira.calls).isEqualTo(1);
-        // 启动补执行不受此限制
-        runner.runOnStartup();
+        runner.runOnStartup();                                                                    // 启动补执行不受限制
         assertThat(jira.calls).isEqualTo(2);
     }
 
@@ -565,6 +580,19 @@ class ServiceTests {
         assertThat(jira.comments.get(0)[1]).isEqualTo("【来自飞书 · 胡桓康 · 2026-11-28】\n今天完成了联调\n明天继续");
         assertThat(inbox.cleared).containsExactly("rec1");
         assertThat(messages.sent).isEmpty();                                              // 全部成功不打扰运维
+    }
+
+    @Test
+    void concurrentCommentPushDoesNotPostTwice(@TempDir Path dir) throws Exception {
+        inbox.pending.add(new com.dreame.qd.integration.feishu.CommentInbox.Pending("rec1", "VERA-1", "甲", "内容"));
+        var service = commentPush(dir);
+        var ex = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var a = ex.submit(() -> service.push(LocalDate.of(2026, 12, 7)));
+        var b = ex.submit(() -> service.push(LocalDate.of(2026, 12, 7)));
+        a.get(5, TimeUnit.SECONDS);
+        b.get(5, TimeUnit.SECONDS);
+        ex.shutdown();
+        assertThat(jira.comments).hasSize(1);
     }
 
     @Test
